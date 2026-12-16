@@ -29,6 +29,8 @@ namespace TrackLock
                         UninstallForm.Show(); return;
                     case "--selftest": SelfTest.Run(args.Skip(1).FirstOrDefault()); return;
                     case "--version": Console.Write(Version); return; // used by the updater to check a download runs
+                    case "--brighten": // test: brighten-filter an existing photo
+                        { var src = File.ReadAllBytes(args[1]); File.WriteAllBytes(args[2], Camera.Brighten(src, Camera.Brightness(src))); return; }
                     case "--photo": // test: one webcam photo to a file
                         var jpeg = System.Threading.Tasks.Task.Run(() => Camera.Capture()).Result;
                         if (jpeg != null) File.WriteAllBytes(args.Skip(1).FirstOrDefault() ?? "tracklock-photo.jpg", jpeg);
