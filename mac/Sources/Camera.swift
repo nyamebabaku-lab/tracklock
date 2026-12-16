@@ -49,7 +49,12 @@ final class Camera: NSObject, AVCapturePhotoCaptureDelegate {
 
     static func levels(_ p: UnsafeMutablePointer<UInt8>, count: Int) {
         var hist = [Int](repeating: 0, count: 256); var sum = 0.0
-        for i in 0..<count { let l = Int(0.299 * Double(p[i*4]) + 0.587 * Double(p[i*4+1]) + 0.114 * Double(p[i*4+2])); hist[min(l, 255)] += 1; sum += Double(l) }
+        for i in 0..<count {
+            let r: Double = Double(p[i * 4]), g: Double = Double(p[i * 4 + 1]), b: Double = Double(p[i * 4 + 2])
+            let lum: Double = 0.299 * r + 0.587 * g + 0.114 * b
+            let l = min(Int(lum), 255)
+            hist[l] += 1; sum += Double(l)
+        }
         let mean = sum / Double(max(count, 1))
         if mean >= 70 { return }
         var lo = 0, hi = 255, acc = 0
@@ -60,7 +65,16 @@ final class Camera: NSObject, AVCapturePhotoCaptureDelegate {
         let m = max(0.02, (mean - Double(lo)) / Double(hi - lo))
         let gamma = max(0.6, min(1.0, log(0.38) / log(m)))
         var lut = [UInt8](repeating: 0, count: 256)
-        for v in 0..<256 { lut[v] = UInt8(max(0, min(255, 255 * pow(max(0, Double(v - lo)) / Double(hi - lo), gamma)))) }
-        for i in 0..<count { p[i*4] = lut[Int(p[i*4])]; p[i*4+1] = lut[Int(p[i*4+1])]; p[i*4+2] = lut[Int(p[i*4+2])] }
+        let span: Double = Double(hi - lo)
+        for v in 0..<256 {
+            let x: Double = max(0, Double(v - lo)) / span
+            let y: Double = 255 * pow(x, gamma)
+            lut[v] = UInt8(max(0, min(255, y)))
+        }
+        for i in 0..<count {
+            p[i * 4] = lut[Int(p[i * 4])]
+            p[i * 4 + 1] = lut[Int(p[i * 4 + 1])]
+            p[i * 4 + 2] = lut[Int(p[i * 4 + 2])]
+        }
     }
 }
