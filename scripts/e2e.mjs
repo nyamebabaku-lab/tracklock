@@ -110,6 +110,31 @@ try {
   await rpc(A, 'tracklock_photo_delete', { p_photo: pid });
   ok('owner deletes the photo', (await rpc(A, 'tracklock_photos', { p_device: dev })).data.length === 0);
 
+  // ---- M5: iPhone / iPad via Apple Shortcuts (flat text check-in, only apikey + Content-Profile headers) ----
+  const ios = (await rpc(A, 'tracklock_enroll', { p_device_uid: 'ios-e2e', p_name: 'My iPhone', p_platform: 'ios', p_model: 'iPhone' })).data;
+  await rpc(A, 'tracklock_update_device', { p_device: ios.device_id, p_name: 'My iPhone', p_lock_message: 'Lost iPhone', p_contact_phone: '0241234567' });
+  const ping = async (body) => { const r = await fetch(`${URL_}/rest/v1/rpc/tracklock_ping`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json', 'Content-Profile': 'public' }, body: JSON.stringify({ p_key: ios.device_key, ...body }) }); return { ok: r.ok, j: await r.json() }; };
+  let p1 = await ping({ p_lat: '5,6037', p_lng: '-0.1870', p_battery: '0.54', p_charging: 'No', p_trigger: 'app opened' });
+  ok('Shortcut check-in works with text values + decimal comma', p1.ok && p1.j.alarm === 'no' && p1.j.show === '', JSON.stringify(p1.j));
+  let iosDev = (await rpc(A, 'tracklock_devices', {})).data.find((d) => d.id === ios.device_id);
+  ok('iPhone location + battery (0–1 scaled to %) on the dashboard', Math.abs(iosDev.lat - 5.6037) < 1e-6 && iosDev.battery === 54, JSON.stringify(iosDev));
+  const alarmCmd = (await rpc(A, 'tracklock_command', { p_device: ios.device_id, p_kind: 'alarm' })).data;
+  const photoCmd = (await rpc(A, 'tracklock_command', { p_device: ios.device_id, p_kind: 'photo' })).data;
+  p1 = await ping({ p_lat: 5.6, p_lng: -0.18 });
+  ok('alarm → Shortcut told alarm=yes with the owner number to speak', p1.j.alarm === 'yes' && p1.j.say.includes('0 2 4 1'), JSON.stringify(p1.j));
+  const cmdsIos = (await rpc(A, 'tracklock_commands', { p_device: ios.device_id })).data;
+  ok('alarm marked done, photo marked failed with a reason', cmdsIos.find((c) => c.id === alarmCmd)?.status === 'done' && cmdsIos.find((c) => c.id === photoCmd)?.status === 'failed');
+  ok('alarm is not repeated on the next check-in', (await ping({})).j.alarm === 'no');
+  await rpc(A, 'tracklock_command', { p_device: ios.device_id, p_kind: 'lost_on' });
+  p1 = await ping({});
+  ok('lost mode → Shortcut shows the lost message + number', p1.j.lost === 'yes' && p1.j.show.includes('Lost iPhone') && p1.j.show.includes('0241234567'), JSON.stringify(p1.j));
+  const locId = (await rpc(A, 'tracklock_command', { p_device: ios.device_id, p_kind: 'locate' })).data;
+  await ping({});
+  ok('Locate without a location → failed with a hint', (await rpc(A, 'tracklock_commands', { p_device: ios.device_id })).data.find((c) => c.id === locId)?.status === 'failed');
+  const badKey = await fetch(`${URL_}/rest/v1/rpc/tracklock_ping`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json', 'Content-Profile': 'public' }, body: JSON.stringify({ p_key: 'x'.repeat(64) }) });
+  ok('wrong key refused', !badKey.ok);
+  await rpc(A, 'tracklock_remove_device', { p_device: ios.device_id });
+
   await rpc(A, 'tracklock_update_device', { p_device: dev, p_name: 'Renamed', p_lock_message: 'Call 0240000000', p_contact_phone: '0240000000' });
   ok('owner renames device + sets lock message', (await rpc(A, 'tracklock_devices', {})).data[0].lock_message === 'Call 0240000000');
   await rpc(A, 'tracklock_remove_device', { p_device: dev });

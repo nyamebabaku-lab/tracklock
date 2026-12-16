@@ -214,7 +214,7 @@ function OwnerCard({ st }) {
       <p className="font-semibold text-sm">{owner ? 'Maximum protection is ON' : 'Maximum protection is off'}</p>
       {owner
         ? <p className="text-xs text-slate-400">Factory reset is removed from Settings, TrackLock can't be uninstalled, no safe mode, and the lock screen can't be escaped. Keep your Google account signed in on this phone, so a recovery-mode reset still asks for it.</p>
-        : <p className="text-xs text-slate-400">A thief could factory-reset this phone from Settings. To block that, open the dashboard → <b>Add a phone or laptop → Maximum</b>. It works on a new or reset phone by QR code, or on this phone with a computer (adb).</p>}
+        : <p className="text-xs text-slate-400">A thief could factory-reset this phone from Settings. To block that, open the dashboard → <b>Add a device → Android → Maximum</b>. It works on a new or reset phone by QR code, or on this phone with a computer (adb).</p>}
       {owner && <button className="text-xs text-red-400" onClick={() => setAsk(true)}>Remove maximum protection…</button>}
       {ask && <PinSheet mode="release" onClose={() => setAsk(false)} done={() => setAsk(false)} />}
     </div>

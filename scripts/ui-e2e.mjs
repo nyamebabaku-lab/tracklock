@@ -42,18 +42,35 @@ try {
   await page.screenshot({ path: `${SHOTS}/1-devices.png` });
 
   // M3: Add a phone → maximum-protection QR.
-  await page.click('button:has-text("+ Add a phone or laptop")');
+  await page.click('button:has-text("+ Add a device")');
   await page.click('button:has-text("Maximum (new/reset phone)")');
   await page.waitForSelector('[data-testid=provision-qr]');
   ok('setup QR for maximum protection shows', true);
   await page.screenshot({ path: `${SHOTS}/1b-add-max.png` });
   await page.click('button:has-text("Maximum (phone already in use)")');
   ok('adb command shown', await page.isVisible('text=adb shell dpm set-device-owner com.tracklock.app/.AdminReceiver'));
-  await page.click('button:has-text("Windows laptop/PC")');
+  await page.click('button:has-text("iPhone / iPad")');
+  await page.fill('[data-testid=ios-setup] input', 'Test iPhone');
+  await page.click('button:has-text("Create device and show setup")');
+  await page.waitForSelector('[data-testid=ios-key]');
+  ok('iPhone setup creates the device and shows its 64-character key', /^[0-9a-f]{64}$/.test((await page.textContent('[data-testid=ios-key]')).trim()));
+  await page.screenshot({ path: `${SHOTS}/1d-add-ios.png`, fullPage: true });
+  await page.click('button:has-text("Mac")');
+  await page.fill('[data-testid=mac-setup] input', 'Test Mac');
+  await page.click('button:has-text("Create device and show setup")');
+  await page.waitForSelector('[data-testid=mac-command]');
+  ok('Mac setup shows the install command', (await page.textContent('[data-testid=mac-command]')).includes('/tracklock/mac/install.sh | sudo bash -s -- '));
+  await page.screenshot({ path: `${SHOTS}/1e-add-mac.png` });
+  await page.click('button:has-text("Windows")');
   ok('Windows setup with download link', await page.isVisible('[data-testid=windows-setup] a[href$="TrackLockPro-Windows.exe"]'));
   await page.screenshot({ path: `${SHOTS}/1c-add-windows.png` });
   await page.click('button[aria-label=Close]');
   ok('device shows standard protection before Device Owner', true);
+  await page.click('button[aria-label=Refresh]');
+  await page.click('text=Test iPhone');
+  await page.waitForSelector('text=Lock in Find My');
+  ok('iPhone page: Find My lock link, no photo button', !(await page.isVisible('text=Take photo with front camera')));
+  await page.click('button[aria-label=Back]');
 
   await page.click('text=Samsung A54');
   await page.waitForSelector('text=Where it has been');

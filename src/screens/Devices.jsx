@@ -45,7 +45,7 @@ function DeviceList({ devices, onSelect, refresh }) {
         </div>
       )}
       {devices.map((d) => <DeviceRow key={d.id} d={d} onClick={() => onSelect(d.id)} />)}
-      <button className="btn-primary w-full mt-2" onClick={() => setAdding(true)}>+ Add a phone or laptop</button>
+      <button className="btn-primary w-full mt-2" onClick={() => setAdding(true)}>+ Add a device</button>
     </div>
   );
 }
@@ -101,13 +101,15 @@ function DevicePanel({ dev, refresh, onBack }) {
     setBusy(kind); setMsg('');
     try {
       await api.command(dev.id, kind, payload);
-      setMsg(live ? `${KIND[kind]} sent.` : `${KIND[kind]} saved. It runs as soon as the device comes online.`);
+      setMsg(dev.platform === 'ios' ? `${KIND[kind]} saved. It runs at the next check-in (the next time an app is opened on it).`
+        : live ? `${KIND[kind]} sent.` : `${KIND[kind]} saved. It runs as soon as the device comes online.`);
       await Promise.all([loadCmds(), refresh()]);
     } catch (e) { setMsg(friendly(e)); }
     setBusy('');
   }
 
   const missing = Object.entries(dev.status || {}).filter(([k, v]) => v === false && PERM_LABEL[k]);
+  const ios = dev.platform === 'ios';
 
   return (
     <div className="p-3 space-y-3">
@@ -126,7 +128,11 @@ function DevicePanel({ dev, refresh, onBack }) {
         <Stat icon={<Crosshair size={15} />} label="Location" value={dev.fix_at ? ago(dev.fix_at) : 'none yet'} sub={dev.acc ? `± ${Math.round(dev.acc)} m` : ''} />
         <Stat icon={<Lock size={15} />} label="Screen" value={dev.locked ? 'Locked by you' : 'Normal'} sub={dev.alarm_on ? 'Alarm ringing' : ''} />
         <div className="col-span-2 text-xs border-t border-white/5 pt-2">
-          {dev.status?.owner
+          {ios
+            ? <span className="text-slate-400">Checks in through Apple Shortcuts. Lock and reset protection: Apple Find My (Activation Lock).</span>
+            : dev.platform === 'windows' || dev.platform === 'mac'
+            ? <span className="text-slate-400">Runs from start-up; removing it needs your TrackLock PIN.</span>
+            : dev.status?.owner
             ? <span className="text-emerald-300">Maximum protection: factory reset and uninstall are blocked</span>
             : <span className="text-slate-400">Standard protection. Factory reset is still possible from Settings.</span>}
         </div>
@@ -155,13 +161,15 @@ function DevicePanel({ dev, refresh, onBack }) {
         {dev.alarm_on
           ? <Action icon={<BellOff size={18} />} label="Stop alarm" onClick={() => send('stop_alarm')} busy={busy === 'stop_alarm'} />
           : <Action icon={<Bell size={18} />} label="Play alarm" onClick={() => send('alarm', { seconds: 120 })} busy={busy === 'alarm'} />}
-        {dev.locked
+        {ios
+          ? <a href="https://www.icloud.com/find" target="_blank" rel="noreferrer" className="btn flex-col py-4 bg-amber-500/15 text-amber-200"><Lock size={18} /><span className="text-xs">Lock in Find My</span></a>
+          : dev.locked
           ? <Action icon={<LockOpen size={18} />} label="Unlock" onClick={() => send('unlock')} busy={busy === 'unlock'} />
           : <Action icon={<Lock size={18} />} label="Lock" tone="warn" onClick={() => setLockOpen(true)} busy={busy === 'lock'} />}
         <Action icon={<Siren size={18} />} label={dev.lost_mode ? 'Found it' : 'Mark as lost'} tone={dev.lost_mode ? '' : 'danger'} onClick={() => send(dev.lost_mode ? 'lost_off' : 'lost_on')} busy={busy.startsWith('lost')} />
-        <button onClick={() => send('photo')} disabled={busy === 'photo'} className="btn col-span-2 bg-ink-800 hover:bg-ink-700 text-white"><Camera size={16} />{busy === 'photo' ? 'Sending…' : 'Take photo with front camera'}</button>
+        {!ios && <button onClick={() => send('photo')} disabled={busy === 'photo'} className="btn col-span-2 bg-ink-800 hover:bg-ink-700 text-white"><Camera size={16} />{busy === 'photo' ? 'Sending…' : 'Take photo with front camera'}</button>}
       </div>
-      {dev.lost_mode && <p className="text-xs text-red-300 px-1">Lost mode: the device reports its location every 30 seconds.</p>}
+      {dev.lost_mode && <p className="text-xs text-red-300 px-1">{ios ? 'Lost mode: your message and number show on it at every check-in. Also mark it lost in Find My.' : 'Lost mode: the device reports its location every 30 seconds.'}</p>}
       {msg && <p className="text-xs text-slate-300 px-1">{msg}</p>}
 
       <div className="card p-4">

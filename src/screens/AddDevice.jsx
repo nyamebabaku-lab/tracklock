@@ -2,16 +2,23 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { X, Copy, Check } from 'lucide-react';
 import { APK_URL, WINDOWS_URL, ADB_COMMAND, provisioningPayload } from '../lib/provision';
+import { IosSetup, MacSetup } from './AppleSetup';
 
+const KINDS = [
+  ['android', 'Android'],
+  ['ios', 'iPhone / iPad'],
+  ['windows', 'Windows'],
+  ['mac', 'Mac'],
+];
 const TABS = [
   ['normal', 'Normal'],
   ['max', 'Maximum (new/reset phone)'],
   ['adb', 'Maximum (phone already in use)'],
-  ['windows', 'Windows laptop/PC'],
 ];
 
 /** How to add a phone: normal install, or Device Owner ("maximum protection") by QR code or adb. */
 export default function AddDevice({ onClose }) {
+  const [kind, setKind] = useState('android');
   const [tab, setTab] = useState('normal');
   const [ssid, setSsid] = useState('');
   const [pw, setPw] = useState('');
@@ -29,11 +36,16 @@ export default function AddDevice({ onClose }) {
     <div className="fixed inset-0 z-[2000] bg-black/70 flex items-end md:items-center justify-center" onClick={onClose}>
       <div className="w-full md:max-w-lg max-h-[92vh] overflow-y-auto bg-ink-900 rounded-t-3xl md:rounded-3xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-center"><h3 className="font-bold text-lg">Add a device</h3><button onClick={onClose} aria-label="Close"><X /></button></div>
-        <div className="flex gap-1 bg-ink-800 rounded-xl p-1">
-          {TABS.map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`flex-1 text-xs font-semibold rounded-lg py-2 ${tab === k ? 'bg-brand-600 text-white' : 'text-slate-400'}`}>{l}</button>)}
+        <div className="grid grid-cols-4 gap-1 bg-ink-800 rounded-xl p-1">
+          {KINDS.map(([k, l]) => <button key={k} onClick={() => setKind(k)} className={`text-xs font-semibold rounded-lg py-2 ${kind === k ? 'bg-brand-600 text-white' : 'text-slate-400'}`}>{l}</button>)}
         </div>
+        {kind === 'ios' && <IosSetup />}
+        {kind === 'mac' && <MacSetup />}
+        {kind === 'android' && <div className="flex gap-1 bg-ink-800/60 rounded-xl p-1">
+          {TABS.map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`flex-1 text-xs font-semibold rounded-lg py-2 ${tab === k ? 'bg-ink-700 text-white' : 'text-slate-400'}`}>{l}</button>)}
+        </div>}
 
-        {tab === 'windows' && (
+        {kind === 'windows' && (
           <div className="space-y-3 text-sm" data-testid="windows-setup">
             <p className="text-slate-300">Location (Wi-Fi), lock screen, loud alarm, webcam photo of whoever types a wrong password, and alerts. It runs in the background from start-up, even before anyone signs in, and can only be removed with your TrackLock PIN.</p>
             <ol className="list-decimal pl-5 space-y-1 text-slate-300">
@@ -47,7 +59,7 @@ export default function AddDevice({ onClose }) {
           </div>
         )}
 
-        {tab === 'normal' && (
+        {kind === 'android' && tab === 'normal' && (
           <div className="space-y-3 text-sm">
             <p className="text-slate-300">Tracking, lock, alarm, SMS commands, SIM alerts and thief photos. Someone who knows how could still factory-reset the phone from Settings.</p>
             <ol className="list-decimal pl-5 space-y-1 text-slate-300">
@@ -60,7 +72,7 @@ export default function AddDevice({ onClose }) {
           </div>
         )}
 
-        {tab === 'max' && (
+        {kind === 'android' && tab === 'max' && (
           <div className="space-y-3 text-sm">
             <p className="text-slate-300">Everything in Normal, plus: <b>Factory reset is removed from Settings</b>, the app <b>can't be uninstalled</b>, no safe mode, and the lock screen can't be escaped (no Home, status bar or power menu). In lost mode, airplane mode and switching location off are also blocked.</p>
             <div className="rounded-xl bg-amber-500/10 text-amber-200 text-xs p-3">Only works on a <b>new or factory-reset phone</b>, at the first "Welcome" screen. Back up the phone first if it has data.</div>
@@ -79,7 +91,7 @@ export default function AddDevice({ onClose }) {
           </div>
         )}
 
-        {tab === 'adb' && (
+        {kind === 'android' && tab === 'adb' && (
           <div className="space-y-3 text-sm">
             <p className="text-slate-300">Gives a phone you already use maximum protection <b>without resetting it</b>. You need a computer with <b>adb</b> (Android platform-tools) and a USB cable.</p>
             <ol className="list-decimal pl-5 space-y-1 text-slate-300">
