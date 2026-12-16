@@ -15,7 +15,7 @@ run('npx vite build', { VITE_NATIVE: '1', OUT_DIR: 'build/app' });
 if (!existsSync('android')) run('npx cap add android');
 
 const javaDir = `android/app/src/main/java/${PKG.replace(/\./g, '/')}`;
-for (const f of ['Prefs', 'Db', 'Api', 'AlarmPlayer', 'LockOverlay', 'TrackerService', 'BootReceiver', 'AdminReceiver', 'TrackLockPlugin']) {
+for (const f of ['Prefs', 'Db', 'Api', 'AlarmPlayer', 'LockOverlay', 'TrackerService', 'BootReceiver', 'AdminReceiver', 'TrackLockPlugin', 'SmsCommands', 'SimWatch', 'CaptureActivity']) {
   writeFileSync(`${javaDir}/${f}.java`, readFileSync(`native/android/${f}.java`, 'utf8').replaceAll('__PKG__', PKG));
 }
 writeFileSync(`${javaDir}/MainActivity.java`, `package ${PKG};
@@ -37,7 +37,8 @@ copyFileSync('native/android/device_admin.xml', 'android/app/src/main/res/xml/de
 
 const PERMS = ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION',
   'FOREGROUND_SERVICE_DATA_SYNC', 'POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED', 'WAKE_LOCK', 'SYSTEM_ALERT_WINDOW', 'VIBRATE',
-  'MODIFY_AUDIO_SETTINGS', 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'ACCESS_NETWORK_STATE'];
+  'MODIFY_AUDIO_SETTINGS', 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'ACCESS_NETWORK_STATE',
+  'RECEIVE_SMS', 'SEND_SMS', 'READ_PHONE_STATE', 'READ_PHONE_NUMBERS', 'CAMERA'];
 patch('android/app/src/main/AndroidManifest.xml', (s) => {
   for (const p of PERMS) if (!s.includes(`android.permission.${p}"`)) s = s.replace('<uses-permission android:name="android.permission.INTERNET" />', `<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.${p}" />`);
   if (!s.includes('.TrackerService')) s = s.replace('    </application>', `        <service android:name=".TrackerService" android:exported="false" android:foregroundServiceType="location|dataSync" />
@@ -55,6 +56,16 @@ patch('android/app/src/main/AndroidManifest.xml', (s) => {
             </intent-filter>
         </receiver>
     </application>`);
+  // M2: SMS commands, thief photo (invisible capture screen), optional hardware.
+  if (!s.includes('.SmsCommands')) s = s.replace('    </application>', `        <receiver android:name=".SmsCommands" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+        <activity android:name=".CaptureActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:launchMode="singleInstance" android:showWhenLocked="true" />
+    </application>`);
+  if (!s.includes('android.hardware.camera.front')) s = s.replace('<uses-permission android:name="android.permission.INTERNET" />', '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-feature android:name="android.hardware.camera.front" android:required="false" />\n    <uses-feature android:name="android.hardware.telephony" android:required="false" />');
   return s;
 });
 

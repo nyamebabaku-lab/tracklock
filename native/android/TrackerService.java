@@ -42,10 +42,11 @@ import java.util.concurrent.Executors;
  * picks up commands (lock / alarm / locate / lost mode) and restarts itself after reboots or being killed.
  */
 public class TrackerService extends Service {
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.1.0";
     private static final String CH = "tracklock_protect";
     private static final int NOTE_ID = 7101;
     private static volatile boolean running;
+    private final long startedAt = SystemClock.elapsedRealtime();
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -56,6 +57,15 @@ public class TrackerService extends Service {
     private ConnectivityManager.NetworkCallback netCb;
 
     public static boolean isRunning() { return running; }
+
+    /** Instant screen lock (needs Device admin). Used by the dashboard Lock and SMS "TL LOCK". */
+    public static boolean lockScreenNow(Context c) {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) c.getSystemService(DEVICE_POLICY_SERVICE);
+            if (dpm.isAdminActive(new ComponentName(c, AdminReceiver.class))) { dpm.lockNow(); return true; }
+        } catch (Exception ignored) {}
+        return false;
+    }
 
     public static void start(Context c) {
         if (!Prefs.enabled(c)) return;
@@ -228,6 +238,8 @@ public class TrackerService extends Service {
             listen();
             // Indoors GPS may never fire: fall back to the newest known position so the trail has no holes.
             if (System.currentTimeMillis() - lastStoredAt > Prefs.intervalS(TrackerService.this) * 1000L + 30000) onFix(bestLastKnown(), "last_known", false);
+            // Give the SIM ~90 s after start-up to register before comparing (avoids a false "SIM removed" at boot).
+            if (SystemClock.elapsedRealtime() - startedAt > 90000) SimWatch.check(TrackerService.this);
             sync();
             h.postDelayed(this, Prefs.lost(TrackerService.this) ? 20000 : 60000);
         }
@@ -254,6 +266,8 @@ public class TrackerService extends Service {
                 wl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tracklock:sync");
                 wl.acquire(60000);
                 flushAcks();
+                uploadEvents();
+                uploadPhotos();
                 for (int round = 0; round < 10; round++) {
                     List<String> ids = new ArrayList<>();
                     JSONArray pts = Db.get(this).batch(300, ids);
@@ -261,7 +275,9 @@ public class TrackerService extends Service {
                     args.put("p_key", Prefs.key(this));
                     args.put("p_points", pts);
                     args.put("p_status", status());
+                    int pendingLost = Prefs.p(this).getInt("pending_set_lost", -1);
                     JSONObject res = new JSONObject(Api.rpc(this, "tracklock_report", args));
+                    if (pendingLost != -1 && Prefs.p(this).getInt("pending_set_lost", -1) == pendingLost) Prefs.p(this).edit().putInt("pending_set_lost", -1).apply();
                     Db.get(this).deletePoints(ids);
                     Prefs.p(this).edit().putLong("last_sync", System.currentTimeMillis()).putString("last_error", "").apply();
                     applySettings(res);
@@ -309,17 +325,52 @@ public class TrackerService extends Service {
             case "alarm": AlarmPlayer.start(this, Math.max(10, Math.min(p.optInt("seconds", 120), 600)) * 1000L); ack(id, AlarmPlayer.playing() ? "done" : "failed", null); break;
             case "stop_alarm": AlarmPlayer.stop(this); ack(id, "done", null); break;
             case "lost_on": case "lost_off": ack(id, "done", null); break;
+            case "photo": {
+                boolean cam = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+                if (cam) CaptureActivity.take(this, "dashboard");
+                ack(id, cam ? "done" : "failed", cam ? null : obj("error", "Camera permission is off"));
+                break;
+            }
             default: ack(id, "failed", obj("error", "Unknown command"));
         }
         sync();
     }
 
-    private boolean lockScreen() {
-        try {
-            DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
-            if (dpm.isAdminActive(new ComponentName(this, AdminReceiver.class))) { dpm.lockNow(); return true; }
-        } catch (Exception ignored) {}
-        return false;
+    private boolean lockScreen() { return lockScreenNow(this); }
+
+    private void uploadEvents() throws Exception {
+        List<String> ids = new ArrayList<>();
+        JSONArray ev = Db.get(this).events(ids);
+        if (ev.length() == 0) return;
+        JSONObject args = new JSONObject();
+        args.put("p_key", Prefs.key(this));
+        args.put("p_events", ev);
+        Api.rpc(this, "tracklock_events_upload", args);
+        Db.get(this).deleteEvents(ids);
+    }
+
+    /** One photo per call (each ~50 KB), oldest first; the rest go on the next syncs. */
+    private void uploadPhotos() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            String[] p = Db.get(this).nextPhoto();
+            if (p == null) return;
+            java.io.File f = new java.io.File(p[3]);
+            if (!f.exists() || f.length() > 400_000) { Db.get(this).deletePhoto(p[0]); f.delete(); continue; }
+            byte[] b = new byte[(int) f.length()];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { int off = 0, n; while (off < b.length && (n = in.read(b, off, b.length - off)) > 0) off += n; }
+            JSONObject args = new JSONObject();
+            args.put("p_key", Prefs.key(this));
+            args.put("p_id", p[0]);
+            args.put("p_at", Api.iso(Long.parseLong(p[1])));
+            args.put("p_reason", p[2]);
+            args.put("p_lat", p[4] == null ? JSONObject.NULL : Double.parseDouble(p[4]));
+            args.put("p_lng", p[5] == null ? JSONObject.NULL : Double.parseDouble(p[5]));
+            args.put("p_jpeg_b64", android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP));
+            try { Api.rpc(this, "tracklock_photo_upload", args); }
+            catch (Api.ApiError e) { if (e.unknownDevice()) throw e; } // a bad photo is dropped, not retried forever
+            Db.get(this).deletePhoto(p[0]);
+            f.delete();
+        }
     }
 
     private void ack(String id, String status, JSONObject result) {
@@ -375,6 +426,8 @@ public class TrackerService extends Service {
         s.put("alarm", AlarmPlayer.playing());
         s.put("version", VERSION);
         s.put("perms", TrackLockPlugin.perms(this));
+        int pl = Prefs.p(this).getInt("pending_set_lost", -1);
+        if (pl != -1) s.put("set_lost", pl == 1);
         return s;
     }
 

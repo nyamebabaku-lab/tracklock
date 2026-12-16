@@ -31,5 +31,9 @@ export const api = {
   commands: (device) => rpc('tracklock_commands', { p_device: device, p_limit: 15 }),
   update: (device, name, lockMessage, phone) => rpc('tracklock_update_device', { p_device: device, p_name: name, p_lock_message: lockMessage, p_contact_phone: phone }),
   remove: (device) => rpc('tracklock_remove_device', { p_device: device }),
+  events: (device) => rpc('tracklock_events', { p_device: device, p_limit: 30 }),
+  photos: (device) => rpc('tracklock_photos', { p_device: device, p_limit: 24 }),
+  photo: (id) => rpc('tracklock_photo', { p_photo: id }),
+  deletePhoto: (id) => rpc('tracklock_photo_delete', { p_photo: id }),
   enroll: (uid, name, platform, model) => rpc('tracklock_enroll', { p_device_uid: uid, p_name: name, p_platform: platform, p_model: model }),
 };

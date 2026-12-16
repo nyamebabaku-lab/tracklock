@@ -22,6 +22,22 @@ public final class Prefs {
     public static String lockMessage(Context c) { return p(c).getString("lock_msg", "This device is lost. Please call the owner."); }
     public static String lockPhone(Context c) { return p(c).getString("lock_phone", ""); }
 
+    public static String deviceName(Context c) { return p(c).getString("device_name", "This phone"); }
+
+    /** Up to 3 numbers that get SIM-change alerts by SMS (stored only on the phone, so it works offline). */
+    public static String[] trusted(Context c) {
+        String s = p(c).getString("trusted", "");
+        return s.isEmpty() ? new String[0] : s.split(",");
+    }
+
+    /** Last digits match, so 0244123456, +233244123456 and 233244123456 are the same number. */
+    public static boolean sameNumber(String a, String b) {
+        String x = a == null ? "" : a.replaceAll("[^0-9]", ""), y = b == null ? "" : b.replaceAll("[^0-9]", "");
+        if (x.length() < 7 || y.length() < 7) return false;
+        int n = Math.min(9, Math.min(x.length(), y.length()));
+        return x.substring(x.length() - n).equals(y.substring(y.length() - n));
+    }
+
     public static String deviceUid(Context c) {
         String id = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ANDROID_ID);
         return id == null || id.isEmpty() ? p(c).getString("fallback_uid", java.util.UUID.randomUUID().toString()) : id;

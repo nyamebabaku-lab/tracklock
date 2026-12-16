@@ -51,8 +51,8 @@ alerts, trusted_contacts, sim_events. Realtime for instant command delivery, wit
 wake sleeping Android phones. Row level security: an owner sees only their own devices.
 
 ## Milestones
-- **M1** Android agent core: register device, GPS + offline queue, dashboard map, lock/alarm
-- **M2** SMS commands, SIM-change alert, thief photo
+- ✅ **M1** (2026-12-16) Android agent core: register device, GPS + offline queue, dashboard map, lock/alarm
+- ✅ **M2** (2026-12-16) SMS commands, SIM-change alert, thief photo
 - **M3** Device Owner mode: QR provisioning, factory-reset block, FRP, uninstall block
 - **M4** Windows agent
 - **M5** iPhone helper + Mac agent

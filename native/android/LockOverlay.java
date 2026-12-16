@@ -108,6 +108,12 @@ public final class LockOverlay {
             int n = Prefs.p(c).getInt("wrong_pins", 0) + 1;
             Prefs.p(c).edit().putInt("wrong_pins", n).apply();
             pin.setText("");
+            // Someone is guessing: photograph them (2nd wrong try, then every 3rd) and alert the owner.
+            if (n == 2 || n % 3 == 0) {
+                Db.get(c).addEvent("wrong_pin", SmsCommands.detail("via", "lock_screen", "tries", String.valueOf(n)), SmsCommands.lastKnown(c));
+                CaptureActivity.take(c, "wrong_pin");
+                TrackerService.kick(c);
+            }
             err.setText(Prefs.hasPin(c) ? "Wrong PIN (" + n + ")" : "Only the owner can unlock this device.");
         };
         go.setOnClickListener(tryPin);

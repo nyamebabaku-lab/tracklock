@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
-import { ShieldCheck, ShieldOff, Check, ChevronRight, Bell, Lock, KeyRound } from 'lucide-react';
+import { ShieldCheck, ShieldOff, Check, ChevronRight, Bell, Lock, KeyRound, Camera, MessageSquare } from 'lucide-react';
 import { TrackLock } from '../native/agent';
 import { api, friendly, SUPABASE_URL, SUPABASE_ANON } from '../lib/supabase';
 import { ago } from '../lib/format';
@@ -14,6 +14,9 @@ const STEPS = [
   ['overlay', 'Display over other apps', 'Needed to show the lock screen with your message'],
   ['admin', 'Device admin', 'Locks the screen instantly and makes the app harder to remove'],
   ['battery', 'Battery: unrestricted', 'Stops Android from putting protection to sleep'],
+  ['sms', 'SMS', 'Lets you control the phone by text when it has no internet'],
+  ['phone', 'Phone', 'Notices when someone swaps the SIM card'],
+  ['camera', 'Camera', 'Takes a photo of whoever types a wrong PIN or swaps the SIM'],
 ];
 
 export default function ThisPhone({ refresh }) {
@@ -55,7 +58,8 @@ function Setup({ load, refresh, setErr }) {
       const info = await TrackLock.info();
       const r = await api.enroll(info.uid, name.trim(), 'android', info.model);
       if (phone.trim()) await api.update(r.device_id, name.trim(), r.lock_message, phone.trim());
-      await TrackLock.configure({ url: SUPABASE_URL, anonKey: SUPABASE_ANON, deviceKey: r.device_key, deviceId: r.device_id, lockMessage: r.lock_message, contactPhone: phone.trim() || r.contact_phone });
+      await TrackLock.configure({ url: SUPABASE_URL, anonKey: SUPABASE_ANON, deviceKey: r.device_key, deviceId: r.device_id, deviceName: name.trim(), lockMessage: r.lock_message, contactPhone: phone.trim() || r.contact_phone });
+      if (phone.trim()) await TrackLock.setTrusted({ numbers: [phone.trim()] });
       await TrackLock.setPin({ pin });
       await TrackLock.start();
       await TrackLock.openPermission({ which: 'location' });
@@ -120,9 +124,25 @@ function Protected({ st, load, setErr }) {
         ))}
       </div>
 
+      <Trusted st={st} load={load} setErr={setErr} />
+
       <div className="grid grid-cols-2 gap-2">
         <button className="btn-ghost py-3" onClick={() => test('alarm')}><Bell size={16} /> Test alarm</button>
         <button className="btn-ghost py-3" onClick={() => test('lock')}><Lock size={16} /> Test lock</button>
+        <button className="btn-ghost py-3" onClick={() => test('photo')}><Camera size={16} /> Test photo</button>
+        <button className="btn-ghost py-3" onClick={() => test('sms')}><MessageSquare size={16} /> Test alert SMS</button>
+      </div>
+      {st.photosQueued > 0 && <p className="text-xs text-slate-400 px-1">{st.photosQueued} photo{st.photosQueued > 1 ? 's' : ''} waiting for internet.</p>}
+
+      <div className="card p-4 text-sm space-y-2">
+        <p className="font-semibold flex items-center gap-2"><MessageSquare size={16} /> No internet? Text this phone</p>
+        <p className="text-xs text-slate-400">From any phone, send one of these with your TrackLock PIN (e.g. <b>TL WHERE 1234</b>). It works with only phone signal.</p>
+        <ul className="text-xs grid grid-cols-2 gap-x-3 gap-y-1 text-slate-300">
+          <li><b>TL WHERE</b>: map link back</li><li><b>TL LOCK</b>: lock screen</li>
+          <li><b>TL ALARM</b>: loud siren</li><li><b>TL STOP</b>: stop siren</li>
+          <li><b>TL LOST</b>: lost mode</li><li><b>TL FOUND</b>: end lost mode</li>
+          <li><b>TL PHOTO</b>: front photo</li><li><b>TL UNLOCK</b>: unlock</li>
+        </ul>
       </div>
       <div className="flex justify-between px-1">
         <button className="text-sm text-slate-400 flex items-center gap-1" onClick={() => setAsk('pin')}><KeyRound size={14} /> Change PIN</button>
@@ -159,6 +179,25 @@ function PinSheet({ mode, onClose, done }) {
         {err && <p className="text-sm text-red-400">{err}</p>}
         <div className="flex gap-2"><button className="btn-ghost flex-1" onClick={onClose}>Cancel</button><button className={mode === 'stop' ? 'btn-danger flex-1' : 'btn-primary flex-1'} onClick={go}>{mode === 'stop' ? 'Turn off' : 'Save'}</button></div>
       </div>
+    </div>
+  );
+}
+
+function Trusted({ st, load, setErr }) {
+  const [nums, setNums] = useState(() => [...(st.trusted || []), '', '', ''].slice(0, 3));
+  const [saved, setSaved] = useState(false);
+  async function save() {
+    setErr('');
+    try { await TrackLock.setTrusted({ numbers: nums.filter((n) => n.trim()) }); setSaved(true); load(); setTimeout(() => setSaved(false), 2000); } catch (e) { setErr(e.message); }
+  }
+  return (
+    <div className="card p-4 space-y-2">
+      <p className="font-semibold text-sm">Trusted numbers</p>
+      <p className="text-xs text-slate-400">If someone puts a new SIM in this phone, it texts these numbers from the new SIM, so you see the thief's number. Use numbers that are not this phone's.</p>
+      {nums.map((n, i) => (
+        <input key={i} className="input" inputMode="tel" placeholder={`Number ${i + 1}${i ? ' (optional)' : ''}`} value={n} onChange={(e) => setNums(nums.map((x, j) => (j === i ? e.target.value : x)))} />
+      ))}
+      <button className="btn-primary w-full" onClick={save}>{saved ? 'Saved ✓' : 'Save numbers'}</button>
     </div>
   );
 }

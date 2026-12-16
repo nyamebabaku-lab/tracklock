@@ -76,6 +76,25 @@ try {
   ok('command log shows Done', true);
   await page.screenshot({ path: `${SHOTS}/4-locked.png` });
 
+  // M2: thief swaps the SIM → alert + photo arrive from the phone.
+  const jpegB64 = (await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; const g = c.getContext('2d'); g.fillStyle = '#334155'; g.fillRect(0, 0, 320, 240); g.fillStyle = '#fbbf24'; g.beginPath(); g.arc(160, 110, 60, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = '20px sans-serif'; g.fillText('thief photo', 105, 215); return c.toDataURL('image/jpeg', 0.8); })).split(',')[1];
+  await sb.rpc('tracklock_events_upload', { p_key: key, p_events: [{ id: randomUUID(), at: new Date().toISOString(), kind: 'sim_changed', detail: { carrier: 'AirtelTigo', number: '0270000000', before: 'MTN' }, lat: 5.57, lng: -0.18 }] });
+  const up = await sb.rpc('tracklock_photo_upload', { p_key: key, p_id: randomUUID(), p_at: new Date().toISOString(), p_reason: 'sim_changed', p_lat: 5.57, p_lng: -0.18, p_jpeg_b64: jpegB64 });
+  ok('simulated phone uploads a real JPEG', !up.error, up.error?.message);
+  await page.waitForSelector('text=SIM card changed to AirtelTigo', { timeout: 25000 });
+  ok('dashboard shows the SIM-change alert', true);
+  await page.waitForSelector('button[title^="SIM changed"] img', { timeout: 20000 });
+  ok('thief photo thumbnail shows', true);
+  await page.click('button[title^="SIM changed"]');
+  await page.waitForSelector('text=Delete');
+  await page.screenshot({ path: `${SHOTS}/4b-photo.png` });
+  await page.click('button[aria-label=Close]');
+  await page.click('button:has-text("Take photo with front camera")');
+  await page.waitForSelector('text=Take photo sent.');
+  const { data: r3 } = await report();
+  ok('Take photo reaches the phone', r3.commands.some((c) => c.kind === 'photo'));
+  await page.screenshot({ path: `${SHOTS}/4c-alerts.png`, fullPage: true });
+
   // Offline: reload with no network → saved data still shows.
   await page.context().setOffline(true);
   await page.reload();

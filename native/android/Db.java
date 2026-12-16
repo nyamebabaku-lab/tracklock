@@ -16,13 +16,72 @@ import java.util.UUID;
 public final class Db extends SQLiteOpenHelper {
     private static Db inst;
     public static synchronized Db get(Context c) { if (inst == null) inst = new Db(c.getApplicationContext()); return inst; }
-    private Db(Context c) { super(c, "tracklock.db", null, 1); }
+    private Db(Context c) { super(c, "tracklock.db", null, 2); }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("create table points (id text primary key, at integer not null, lat real not null, lng real not null, acc real, speed real, battery integer, source text)");
         db.execSQL("create table acks (id text primary key, status text not null, result text)");
+        onUpgrade(db, 1, 2);
     }
-    @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {}
+    @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {
+        if (o < 2) {
+            db.execSQL("create table if not exists events (id text primary key, at integer not null, kind text not null, detail text, lat real, lng real)");
+            db.execSQL("create table if not exists photos (id text primary key, at integer not null, reason text, path text not null, lat real, lng real)");
+        }
+    }
+
+    // ---------- alerts (SIM change, wrong PIN, SMS commands …) ----------
+    public synchronized void addEvent(String kind, JSONObject detail, Location l) {
+        ContentValues v = new ContentValues();
+        v.put("id", UUID.randomUUID().toString());
+        v.put("at", System.currentTimeMillis());
+        v.put("kind", kind);
+        v.put("detail", detail == null ? "{}" : detail.toString());
+        if (l != null) { v.put("lat", l.getLatitude()); v.put("lng", l.getLongitude()); }
+        getWritableDatabase().insert("events", null, v);
+        getWritableDatabase().execSQL("delete from events where id in (select id from events order by at desc limit -1 offset 500)");
+    }
+
+    public synchronized JSONArray events(List<String> ids) {
+        JSONArray a = new JSONArray();
+        try (Cursor c = getReadableDatabase().rawQuery("select id, at, kind, detail, lat, lng from events order by at limit 100", null)) {
+            while (c.moveToNext()) {
+                JSONObject o = new JSONObject();
+                o.put("id", c.getString(0));
+                o.put("at", Api.iso(c.getLong(1)));
+                o.put("kind", c.getString(2));
+                o.put("detail", new JSONObject(c.getString(3) == null ? "{}" : c.getString(3)));
+                if (!c.isNull(4)) { o.put("lat", c.getDouble(4)); o.put("lng", c.getDouble(5)); }
+                a.put(o);
+                ids.add(c.getString(0));
+            }
+        } catch (Exception ignored) {}
+        return a;
+    }
+
+    public synchronized void deleteEvents(List<String> ids) { for (String id : ids) getWritableDatabase().delete("events", "id=?", new String[]{id}); }
+
+    // ---------- photos waiting to upload ----------
+    public synchronized void addPhoto(String id, String path, String reason, Location l) {
+        ContentValues v = new ContentValues();
+        v.put("id", id); v.put("at", System.currentTimeMillis()); v.put("reason", reason); v.put("path", path);
+        if (l != null) { v.put("lat", l.getLatitude()); v.put("lng", l.getLongitude()); }
+        getWritableDatabase().insert("photos", null, v);
+    }
+
+    /** {id, at, reason, path, lat, lng} of the oldest photo waiting, or null. */
+    public synchronized String[] nextPhoto() {
+        try (Cursor c = getReadableDatabase().rawQuery("select id, at, reason, path, lat, lng from photos order by at limit 1", null)) {
+            if (!c.moveToFirst()) return null;
+            return new String[]{c.getString(0), String.valueOf(c.getLong(1)), c.getString(2), c.getString(3), c.isNull(4) ? null : String.valueOf(c.getDouble(4)), c.isNull(5) ? null : String.valueOf(c.getDouble(5))};
+        }
+    }
+
+    public synchronized void deletePhoto(String id) { getWritableDatabase().delete("photos", "id=?", new String[]{id}); }
+
+    public synchronized int photoCount() {
+        try (Cursor c = getReadableDatabase().rawQuery("select count(*) from photos", null)) { return c.moveToFirst() ? c.getInt(0) : 0; }
+    }
 
     public synchronized void addPoint(Location l, int battery, String source) {
         ContentValues v = new ContentValues();

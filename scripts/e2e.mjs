@@ -76,6 +76,33 @@ try {
   const direct = await anon.schema('tracklock').from('devices').select('*');
   ok('tables are not reachable over the REST API', !!direct.error);
 
+  // ---- M2: alerts, photos, lost mode from the phone ----
+  await rpc(A, 'tracklock_command', { p_device: dev, p_kind: 'lost_off' });
+  await rpc(anon, 'tracklock_report', { p_key: key2 });
+  const ev = await rpc(anon, 'tracklock_events_upload', { p_key: key2, p_events: [{ id: randomUUID(), at: new Date().toISOString(), kind: 'sim_changed', detail: { carrier: 'MTN GH' }, lat: 5.6, lng: -0.18 }] });
+  ok('phone uploads a SIM-change alert', !ev.error, ev.error);
+  const dl = (await rpc(A, 'tracklock_devices', {})).data[0];
+  ok('SIM change switches lost mode on + shows as last alert', dl.lost_mode === true && dl.last_alert?.kind === 'sim_changed', JSON.stringify(dl.last_alert));
+  await rpc(anon, 'tracklock_report', { p_key: key2, p_status: { set_lost: false } });
+  ok('phone can switch lost mode off (SMS "TL FOUND")', (await rpc(A, 'tracklock_devices', {})).data[0].lost_mode === false);
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2000, 7)]).toString('base64');
+  const pid = randomUUID();
+  const up = await rpc(anon, 'tracklock_photo_upload', { p_key: key2, p_id: pid, p_at: new Date().toISOString(), p_reason: 'wrong_pin', p_lat: 5.6, p_lng: -0.18, p_jpeg_b64: jpeg });
+  ok('phone uploads a photo', !up.error, up.error);
+  ok('non-JPEG upload refused', !!(await rpc(anon, 'tracklock_photo_upload', { p_key: key2, p_id: randomUUID(), p_at: new Date().toISOString(), p_reason: 'x', p_lat: null, p_lng: null, p_jpeg_b64: Buffer.from('hello').toString('base64') })).error);
+  const pl = (await rpc(A, 'tracklock_photos', { p_device: dev })).data;
+  ok('owner lists photos', pl?.length === 1 && pl[0].reason === 'wrong_pin');
+  ok('owner downloads the photo', (await rpc(A, 'tracklock_photo', { p_photo: pid })).data === jpeg);
+  ok('another owner cannot download it', !!(await rpc(B, 'tracklock_photo', { p_photo: pid })).error);
+  ok('another owner cannot list alerts', !!(await rpc(B, 'tracklock_events', { p_device: dev })).error);
+  ok('owner sees alerts', (await rpc(A, 'tracklock_events', { p_device: dev })).data?.[0]?.kind === 'sim_changed');
+  await rpc(A, 'tracklock_command', { p_device: dev, p_kind: 'photo' });
+  ok('"Take photo" command reaches the phone', (await rpc(anon, 'tracklock_report', { p_key: key2 })).data.commands.some((c) => c.kind === 'photo'));
+  await rpc(B, 'tracklock_photo_delete', { p_photo: pid });
+  ok('another owner cannot delete it', (await rpc(A, 'tracklock_photos', { p_device: dev })).data.length === 1);
+  await rpc(A, 'tracklock_photo_delete', { p_photo: pid });
+  ok('owner deletes the photo', (await rpc(A, 'tracklock_photos', { p_device: dev })).data.length === 0);
+
   await rpc(A, 'tracklock_update_device', { p_device: dev, p_name: 'Renamed', p_lock_message: 'Call 0240000000', p_contact_phone: '0240000000' });
   ok('owner renames device + sets lock message', (await rpc(A, 'tracklock_devices', {})).data[0].lock_message === 'Call 0240000000');
   await rpc(A, 'tracklock_remove_device', { p_device: dev });

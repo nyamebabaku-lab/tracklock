@@ -1,6 +1,6 @@
 # TrackLock Pro
 
-Find, track and lock your own devices — online and offline. Milestone 1 (Android + web dashboard).
+Find, track and lock your own devices — online and offline. Milestones 1–2 (Android + web dashboard).
 
 ## Links
 - Dashboard: https://nyamebabaku-lab.github.io/tracklock/
@@ -11,6 +11,12 @@ Find, track and lock your own devices — online and offline. Milestone 1 (Andro
   there's internet, and runs commands: **Locate now, Lock (full-screen message + owner number, unlock by
   dashboard or TrackLock PIN), Alarm (full volume even on silent), Lost mode**. Restarts after reboot, app update,
   and every 15 min if killed. Switching protection off needs the PIN.
+- **M2, offline control by SMS** (phone signal only, no data): `TL WHERE|LOCK|UNLOCK|ALARM|STOP|LOST|FOUND|PHOTO <PIN>`
+  from any number. Wrong PIN → no reply (except to trusted numbers); 5 wrong PINs/hour → ignored for an hour.
+- **M2, SIM-change alert:** SIM checked every minute and at start-up (90 s grace). A new SIM → SMS from the new SIM to up
+  to 3 trusted numbers (reveals the thief's number), lost mode on, front-camera photo, dashboard alert.
+- **M2, thief photo:** invisible capture screen (works over the lock screen) on the 2nd wrong screen password / TrackLock
+  PIN (then every 3rd), on SIM change, dashboard "Take photo" or SMS `TL PHOTO`. Queued offline, uploaded later.
 - **Web dashboard** (PWA): map of all devices, 24 h / 7 d trail, battery/online/protection status, command log.
   Shows the last saved data with no internet; map tiles you've viewed are cached.
 
@@ -24,7 +30,7 @@ functions — see `supabase/migrations/0001_tracklock.sql`. Devices authenticate
 npm install
 npm run dev                  # dashboard (needs .env.local with VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)
 npm test                     # unit tests
-node scripts/e2e.mjs         # live database test (22 checks, cleans up)
+node scripts/e2e.mjs         # live database test (35 checks, cleans up)
 node scripts/ui-e2e.mjs      # dashboard test in headless Chromium with a simulated phone (needs `npx vite preview --port 4610`)
 node scripts/icons.mjs       # icons + splash
 node scripts/android.mjs --apk   # Android project + APK (signed if ANDROID_KEYSTORE_PATH/PASSWORD/KEY_ALIAS set)

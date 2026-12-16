@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Battery, BatteryCharging, Bell, BellOff, Crosshair, Lock, LockOpen, Siren, Settings2, Trash2, Wifi, WifiOff, AlertTriangle, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Battery, BatteryCharging, Bell, BellOff, Camera, Crosshair, Lock, LockOpen, Siren, Settings2, ShieldAlert, Trash2, Wifi, WifiOff, AlertTriangle, RefreshCw, X } from 'lucide-react';
 import Map from '../components/Map';
 import { api, friendly } from '../lib/supabase';
 import { useStore } from '../store';
-import { ago, online, fmtTime, KIND, STATUS } from '../lib/format';
+import { ago, online, fmtTime, KIND, STATUS, eventText, ALERT_KINDS, PHOTO_REASON } from '../lib/format';
 
 const RANGES = { off: 0, '24h': 24, '7d': 24 * 7 };
-const PERM_LABEL = { location: 'Location permission', background: 'Location "Allow all the time"', overlay: 'Display over other apps (lock screen)', admin: 'Device admin (instant screen lock)', battery: 'Battery: unrestricted', gps_on: 'Location switched on', notifications: 'Notifications' };
+const PERM_LABEL = { location: 'Location permission', background: 'Location "Allow all the time"', overlay: 'Display over other apps (lock screen)', admin: 'Device admin (instant screen lock)', battery: 'Battery: unrestricted', gps_on: 'Location switched on', notifications: 'Notifications', sms: 'SMS (text commands)', phone: 'Phone (SIM-change alerts)', camera: 'Camera (thief photo)', trusted: 'A trusted number for alerts' };
+const recentAlert = (d) => d.last_alert && Date.now() - new Date(d.last_alert.at).getTime() < 3 * 86400e3 ? d.last_alert : null;
 
 export default function Devices({ refresh, error }) {
   const { devices, selected, select, history, loadedAt } = useStore();
@@ -59,6 +60,7 @@ function DeviceRow({ d, onClick }) {
         {d.battery != null && <span className="text-xs text-slate-400">{d.battery}%</span>}
       </div>
       <div className="flex gap-2 mt-2 flex-wrap">
+        {recentAlert(d) && <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-500 text-white">{eventText(recentAlert(d)).split('.')[0]} · {ago(recentAlert(d).at)}</span>}
         {d.lost_mode && <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-500/15 text-red-300">Lost mode</span>}
         {d.locked && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">Locked</span>}
         {missing > 0 && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">{missing} protection{missing > 1 ? 's' : ''} off</span>}
@@ -125,6 +127,13 @@ function DevicePanel({ dev, refresh, onBack }) {
         <a className="block text-center text-xs text-brand-400" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${dev.lat},${dev.lng}`}>Directions in Google Maps →</a>
       )}
 
+      {recentAlert(dev) && (
+        <div className="rounded-xl bg-red-500/15 border border-red-500/30 p-3 text-xs text-red-200">
+          <p className="font-semibold flex items-center gap-1.5"><ShieldAlert size={14} /> {ago(recentAlert(dev).at)}</p>
+          <p className="mt-1">{eventText(recentAlert(dev))}</p>
+        </div>
+      )}
+
       {missing.length > 0 && (
         <div className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-200">
           <p className="font-semibold flex items-center gap-1.5"><AlertTriangle size={14} /> Not fully protected</p>
@@ -141,6 +150,7 @@ function DevicePanel({ dev, refresh, onBack }) {
           ? <Action icon={<LockOpen size={18} />} label="Unlock" onClick={() => send('unlock')} busy={busy === 'unlock'} />
           : <Action icon={<Lock size={18} />} label="Lock" tone="warn" onClick={() => setLockOpen(true)} busy={busy === 'lock'} />}
         <Action icon={<Siren size={18} />} label={dev.lost_mode ? 'Found it' : 'Mark as lost'} tone={dev.lost_mode ? '' : 'danger'} onClick={() => send(dev.lost_mode ? 'lost_off' : 'lost_on')} busy={busy.startsWith('lost')} />
+        <button onClick={() => send('photo')} disabled={busy === 'photo'} className="btn col-span-2 bg-ink-800 hover:bg-ink-700 text-white"><Camera size={16} />{busy === 'photo' ? 'Sending…' : 'Take photo with front camera'}</button>
       </div>
       {dev.lost_mode && <p className="text-xs text-red-300 px-1">Lost mode: the device reports its location every 30 seconds.</p>}
       {msg && <p className="text-xs text-slate-300 px-1">{msg}</p>}
@@ -156,6 +166,8 @@ function DevicePanel({ dev, refresh, onBack }) {
         </div>
         {range !== 'off' && <p className="text-xs text-slate-400 mt-2">{history[dev.id]?.points?.length || 0} points on the map{history[dev.id]?.points?.length ? `, from ${fmtTime(history[dev.id].points[0].at)}` : ''}.</p>}
       </div>
+
+      <AlertsAndPhotos dev={dev} />
 
       <div className="card p-4">
         <p className="font-semibold text-sm mb-2">Recent commands</p>
@@ -246,5 +258,67 @@ function EditDialog({ dev, onClose, refresh, onRemoved }) {
           : <button className="text-sm text-red-400" onClick={() => setConfirm(true)}>Remove this device…</button>}
       </div>
     </Sheet>
+  );
+}
+
+function AlertsAndPhotos({ dev }) {
+  const [events, setEvents] = useState([]);
+  const [photos, setPhotos] = useState([]);
+  const [imgs, setImgs] = useState({});
+  const [open, setOpen] = useState(null);
+  const load = useCallback(() => {
+    api.events(dev.id).then(setEvents).catch(() => {});
+    api.photos(dev.id).then(setPhotos).catch(() => {});
+  }, [dev.id]);
+  useEffect(() => { load(); }, [load, dev.photos, dev.last_alert?.at]);
+  useEffect(() => {
+    for (const p of photos.slice(0, 8)) {
+      if (imgs[p.id]) continue;
+      api.photo(p.id).then((b64) => setImgs((m) => ({ ...m, [p.id]: `data:image/jpeg;base64,${b64}` }))).catch(() => {});
+    }
+  }, [photos]); // eslint-disable-line react-hooks/exhaustive-deps
+  const alerts = events.filter((e) => ALERT_KINDS.includes(e.kind) || e.kind === 'sms_command').slice(0, 10);
+
+  async function del(p) {
+    await api.deletePhoto(p.id).catch(() => {});
+    setOpen(null);
+    load();
+  }
+
+  return (
+    <div className="card p-4 space-y-3">
+      <p className="font-semibold text-sm">Alerts & photos</p>
+      {photos.length > 0 && (
+        <div className="grid grid-cols-4 gap-2">
+          {photos.slice(0, 8).map((p) => (
+            <button key={p.id} onClick={() => setOpen(p)} className="aspect-square rounded-lg overflow-hidden bg-ink-800" title={`${PHOTO_REASON[p.reason] || p.reason} · ${fmtTime(p.at)}`}>
+              {imgs[p.id] ? <img src={imgs[p.id]} alt="" className="w-full h-full object-cover" /> : <Camera size={16} className="m-auto text-slate-600" />}
+            </button>
+          ))}
+        </div>
+      )}
+      {!alerts.length && !photos.length && <p className="text-xs text-slate-500">Nothing yet. SIM changes, wrong PINs and photos of whoever is trying show up here.</p>}
+      <ul className="space-y-2">
+        {alerts.map((e) => (
+          <li key={e.id} className="text-xs flex gap-2">
+            <span className={`mt-1 w-1.5 h-1.5 rounded-full shrink-0 ${ALERT_KINDS.includes(e.kind) ? 'bg-red-400' : 'bg-slate-500'}`} />
+            <span><span className="text-slate-200">{eventText(e)}</span> <span className="text-slate-500">· {fmtTime(e.at)}</span></span>
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <div className="fixed inset-0 z-[2000] bg-black/80 flex items-center justify-center p-4" onClick={() => setOpen(null)}>
+          <div className="max-w-md w-full space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-center"><p className="text-sm font-semibold">{PHOTO_REASON[open.reason] || open.reason} · {fmtTime(open.at)}</p><button onClick={() => setOpen(null)} aria-label="Close"><X /></button></div>
+            {imgs[open.id] && <img src={imgs[open.id]} alt="" className="w-full rounded-xl" />}
+            <div className="flex gap-2">
+              {imgs[open.id] && <a className="btn-ghost flex-1" href={imgs[open.id]} download={`tracklock-${open.at}.jpg`}>Save</a>}
+              {open.lat != null && <a className="btn-ghost flex-1" target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${open.lat},${open.lng}`}>Where</a>}
+              <button className="btn-danger flex-1" onClick={() => del(open)}><Trash2 size={14} /> Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

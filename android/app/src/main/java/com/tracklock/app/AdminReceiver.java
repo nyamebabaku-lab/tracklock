@@ -12,8 +12,14 @@ public class AdminReceiver extends DeviceAdminReceiver {
     }
 
     @Override public void onPasswordFailed(Context c, Intent i, UserHandle user) {
-        // Counted now; Milestone 2 takes a front-camera photo here.
-        Prefs.p(c).edit().putInt("screen_fails", Prefs.p(c).getInt("screen_fails", 0) + 1).apply();
+        int n = Prefs.p(c).getInt("screen_fails", 0) + 1;
+        Prefs.p(c).edit().putInt("screen_fails", n).apply();
+        // 2nd wrong screen password, then every 3rd: photo of whoever is trying + alert.
+        if (Prefs.enabled(c) && (n == 2 || n % 3 == 0)) {
+            Db.get(c).addEvent("wrong_screen_password", SmsCommands.detail("tries", String.valueOf(n)), SmsCommands.lastKnown(c));
+            CaptureActivity.take(c, "wrong_password");
+            TrackerService.kick(c);
+        }
     }
 
     @Override public void onPasswordSucceeded(Context c, Intent i, UserHandle user) {

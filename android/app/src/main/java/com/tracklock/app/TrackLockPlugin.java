@@ -41,6 +41,10 @@ public class TrackLockPlugin extends Plugin {
             LocationManager lm = (LocationManager) c.getSystemService(Context.LOCATION_SERVICE);
             o.put("gps_on", lm != null && (lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)));
             o.put("pin", Prefs.hasPin(c));
+            o.put("sms", granted(c, Manifest.permission.RECEIVE_SMS) && granted(c, Manifest.permission.SEND_SMS));
+            o.put("phone", granted(c, Manifest.permission.READ_PHONE_STATE));
+            o.put("camera", granted(c, Manifest.permission.CAMERA));
+            o.put("trusted", Prefs.trusted(c).length > 0);
         } catch (Exception ignored) {}
         return o;
     }
@@ -62,6 +66,7 @@ public class TrackLockPlugin extends Plugin {
             .putString("anon", call.getString("anonKey", ""))
             .putString("device_key", call.getString("deviceKey", ""))
             .putString("device_id", call.getString("deviceId", ""))
+            .putString("device_name", call.getString("deviceName", Prefs.deviceName(getContext())))
             .putString("lock_msg", call.getString("lockMessage", Prefs.lockMessage(getContext())))
             .putString("lock_phone", call.getString("contactPhone", Prefs.lockPhone(getContext())))
             .apply();
@@ -74,6 +79,20 @@ public class TrackLockPlugin extends Plugin {
         if (pin.length() < 4) { call.reject("PIN must be at least 4 digits"); return; }
         if (Prefs.hasPin(getContext()) && !Prefs.pinOk(getContext(), old)) { call.reject("Current PIN is wrong"); return; }
         Prefs.p(getContext()).edit().putString("pin_hash", Prefs.pinHash(getContext(), pin)).apply();
+        call.resolve();
+    }
+
+    /** Up to 3 numbers that receive SIM-change alerts by SMS. */
+    @PluginMethod public void setTrusted(PluginCall call) {
+        com.getcapacitor.JSArray arr = call.getArray("numbers", new com.getcapacitor.JSArray());
+        StringBuilder b = new StringBuilder();
+        try {
+            for (int i = 0; i < arr.length() && i < 3; i++) {
+                String n = arr.getString(i).replaceAll("[^0-9+]", "");
+                if (n.replace("+", "").length() >= 7) b.append(b.length() > 0 ? "," : "").append(n);
+            }
+        } catch (Exception ignored) {}
+        Prefs.p(getContext()).edit().putString("trusted", b.toString()).apply();
         call.resolve();
     }
 
@@ -113,6 +132,10 @@ public class TrackLockPlugin extends Plugin {
         r.put("lost", Prefs.lost(c));
         r.put("locked", Prefs.locked(c));
         r.put("version", TrackerService.VERSION);
+        r.put("photosQueued", Db.get(c).photoCount());
+        com.getcapacitor.JSArray t = new com.getcapacitor.JSArray();
+        for (String n : Prefs.trusted(c)) t.put(n);
+        r.put("trusted", t);
         try { r.put("perms", JSObject.fromJSONObject(perms(c))); } catch (Exception e) { r.put("perms", new JSObject()); }
         call.resolve(r);
     }
@@ -128,6 +151,17 @@ public class TrackLockPlugin extends Plugin {
                     break;
                 case "background":
                     if (Build.VERSION.SDK_INT >= 29) ActivityCompat.requestPermissions(a, new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, 42);
+                    break;
+                case "sms":
+                    ActivityCompat.requestPermissions(a, new String[]{Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS}, 44);
+                    break;
+                case "phone":
+                    ActivityCompat.requestPermissions(a, Build.VERSION.SDK_INT >= 26
+                        ? new String[]{Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_PHONE_NUMBERS}
+                        : new String[]{Manifest.permission.READ_PHONE_STATE}, 45);
+                    break;
+                case "camera":
+                    ActivityCompat.requestPermissions(a, new String[]{Manifest.permission.CAMERA}, 46);
                     break;
                 case "notifications":
                     if (Build.VERSION.SDK_INT >= 33) ActivityCompat.requestPermissions(a, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 43);
@@ -162,6 +196,15 @@ public class TrackLockPlugin extends Plugin {
     @PluginMethod public void test(PluginCall call) {
         String what = call.getString("what", "");
         if ("alarm".equals(what)) AlarmPlayer.start(getContext(), 5000);
+        else if ("photo".equals(what)) {
+            if (!granted(getContext(), Manifest.permission.CAMERA)) { call.reject("Allow the camera first"); return; }
+            CaptureActivity.take(getContext(), "test");
+        } else if ("sms".equals(what)) {
+            String[] t = Prefs.trusted(getContext());
+            if (t.length == 0) { call.reject("Add a trusted number first"); return; }
+            if (!granted(getContext(), Manifest.permission.SEND_SMS)) { call.reject("Allow SMS first"); return; }
+            for (String n : t) SmsCommands.reply(getContext(), n, -1, "TrackLock test from " + Prefs.deviceName(getContext()) + ": SIM-change alerts will come to this number. To find the phone, text it: TL WHERE <PIN>");
+        }
         else if ("lock".equals(what)) {
             if (!LockOverlay.canShow(getContext())) { call.reject("Allow 'Display over other apps' first"); return; }
             if (!Prefs.hasPin(getContext())) { call.reject("Set your TrackLock PIN first so you can unlock the test"); return; }
