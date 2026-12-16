@@ -38,6 +38,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       - if: env.HAS_KEY == 'true'
         run: npm ci
       - name: Restore signing key
