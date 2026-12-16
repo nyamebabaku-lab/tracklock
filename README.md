@@ -2,6 +2,10 @@
 
 Find, track and lock your own devices — online and offline. Milestone 1 (Android + web dashboard).
 
+## Links
+- Dashboard: https://nyamebabaku-lab.github.io/tracklock/
+- Android: https://github.com/nyamebabaku-lab/tracklock/releases/latest (built automatically once the signing secrets are set: `../tracklock-signing/set-github-secrets.sh`)
+
 - **Android app** (`com.tracklock.app`): owner dashboard + **This phone** tab that protects the phone.
   A native foreground service records GPS every 5 min (30 s in lost mode) into an on-phone queue, uploads when
   there's internet, and runs commands: **Locate now, Lock (full-screen message + owner number, unlock by
