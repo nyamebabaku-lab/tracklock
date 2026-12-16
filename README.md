@@ -1,6 +1,6 @@
 # TrackLock Pro
 
-Find, track and lock your own devices — online and offline. Milestones 1–4 (Android, Windows + web dashboard).
+Find, track and lock your own devices — online and offline. Milestones 1–5 (Android, Windows, iPhone/iPad, Mac + web dashboard).
 
 ## Links
 - Dashboard: https://nyamebabaku-lab.github.io/tracklock/
@@ -30,6 +30,18 @@ Find, track and lock your own devices — online and offline. Milestones 1–4 (
   keeps a per-user helper (`--session`) alive in the signed-in session: tray icon, full-screen lock on every monitor (+ Windows
   lock, Task Manager disabled), siren at full volume, webcam photo, precise Windows location. Removal needs the PIN. Not code-signed
   yet → SmartScreen "More info → Run anyway".
+- **M5, iPhone / iPad** (Apple Shortcuts, no App Store): dashboard → Add a device → iPhone/iPad creates the device and gives
+  its key; the owner builds a "TrackLock" Shortcut once (steps on that screen) that POSTs location + battery to
+  `public.tracklock_ping` (flat text fields, only `apikey` + `Content-Profile: public` headers) and acts on the flat answer:
+  `alarm=yes` → max volume + spoken "call the owner" + vibrate; `show` → notification with the lost message. Automations
+  (any app opened, times of day, charger, Wi-Fi, airplane mode) make it run by itself. Apple allows no app to lock, take hidden
+  photos or block a reset: the dashboard links to Find My (Mark As Lost, Activation Lock) for that.
+- **M5, Mac** (`mac/`, Swift, universal, macOS 11+): dashboard → Add a device → Mac gives one Terminal command
+  (`curl …/mac/install.sh | sudo bash -s -- KEY`). It installs `/Applications/TrackLock.app` (ad-hoc signed; downloaded by curl,
+  so no Gatekeeper quarantine), asks for a PIN and registers a root LaunchDaemon (`--daemon`: reports, offline queue in
+  `/Library/Application Support/TrackLock`, commands, PIN check, wrong-password watch via `log stream`, self-update from the fixed
+  `mac` release) and a LaunchAgent helper per logged-in user (menu-bar shield, full-screen lock on every display with app
+  switching/force quit disabled, siren at 100% volume, webcam photo with auto-levels, CoreLocation). Removal: `sudo …/TrackLock uninstall` + PIN.
 - **Web dashboard** (PWA): map of all devices, 24 h / 7 d trail, battery/online/protection status, command log.
   Shows the last saved data with no internet; map tiles you've viewed are cached.
 
@@ -43,10 +55,11 @@ functions — see `supabase/migrations/0001_tracklock.sql`. Devices authenticate
 npm install
 npm run dev                  # dashboard (needs .env.local with VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)
 npm test                     # unit tests
-node scripts/e2e.mjs         # live database test (37 checks, cleans up)
+node scripts/e2e.mjs         # live database test (45 checks, cleans up, incl. CI Mac test accounts)
 node scripts/ui-e2e.mjs      # dashboard test in headless Chromium with a simulated phone (needs `npx vite preview --port 4610`)
 node scripts/windows.mjs     # Windows exe (needs .NET 8 SDK; builds on Linux too)
 node scripts/win-e2e.mjs     # from WSL: runs the Windows service in test mode on this PC against the live server (16 checks)
+mac/build.sh                 # on macOS: TrackLock.app + zip (CI: .github/workflows/mac.yml, then scripts/mac-e2e.mjs)
 node scripts/icons.mjs       # icons + splash
 node scripts/android.mjs --apk   # Android project + APK (signed if ANDROID_KEYSTORE_PATH/PASSWORD/KEY_ALIAS set)
 ```

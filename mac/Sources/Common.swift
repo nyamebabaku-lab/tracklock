@@ -83,7 +83,8 @@ enum Machine {
     static var name: String { Host.current().localizedName ?? "Mac" }
 }
 
-func sha256hex(_ s: String) -> String { SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
+func sha256hex(_ s: String) -> String { sha256hex(Data(s.utf8)) }
+func sha256hex(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
 
 /// config.json (root only): device key, PIN hash and the last settings from the server.
 final class Config {
