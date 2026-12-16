@@ -41,6 +41,17 @@ try {
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${SHOTS}/1-devices.png` });
 
+  // M3: Add a phone → maximum-protection QR.
+  await page.click('button:has-text("+ Add a phone")');
+  await page.click('button:has-text("Maximum (new/reset phone)")');
+  await page.waitForSelector('[data-testid=provision-qr]');
+  ok('setup QR for maximum protection shows', true);
+  await page.screenshot({ path: `${SHOTS}/1b-add-max.png` });
+  await page.click('button:has-text("Maximum (phone already in use)")');
+  ok('adb command shown', await page.isVisible('text=adb shell dpm set-device-owner com.tracklock.app/.AdminReceiver'));
+  await page.click('button[aria-label=Close]');
+  ok('device shows standard protection before Device Owner', true);
+
   await page.click('text=Samsung A54');
   await page.waitForSelector('text=Where it has been');
   await page.waitForSelector('text=24 points on the map');
@@ -75,6 +86,11 @@ try {
   await page.waitForSelector('text=Done', { timeout: 20000 });
   ok('command log shows Done', true);
   await page.screenshot({ path: `${SHOTS}/4-locked.png` });
+
+  ok('standard protection label', await page.isVisible('text=Standard protection'));
+  await sb.rpc('tracklock_report', { p_key: key, p_status: { perms: { location: true, background: true, gps_on: true, notifications: true, overlay: true, admin: true, battery: true, sms: true, phone: true, camera: true, trusted: true, owner: true } } });
+  await page.waitForSelector('text=Maximum protection: factory reset and uninstall are blocked', { timeout: 25000 });
+  ok('dashboard shows maximum protection once the phone is Device Owner', true);
 
   // M2: thief swaps the SIM → alert + photo arrive from the phone.
   const jpegB64 = (await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; const g = c.getContext('2d'); g.fillStyle = '#334155'; g.fillRect(0, 0, 320, 240); g.fillStyle = '#fbbf24'; g.beginPath(); g.arc(160, 110, 60, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = '20px sans-serif'; g.fillText('thief photo', 105, 215); return c.toDataURL('image/jpeg', 0.8); })).split(',')[1];

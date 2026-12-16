@@ -45,6 +45,7 @@ public class TrackLockPlugin extends Plugin {
             o.put("phone", granted(c, Manifest.permission.READ_PHONE_STATE));
             o.put("camera", granted(c, Manifest.permission.CAMERA));
             o.put("trusted", Prefs.trusted(c).length > 0);
+            o.put("owner", OwnerPolicy.isOwner(c));
         } catch (Exception ignored) {}
         return o;
     }
@@ -115,7 +116,15 @@ public class TrackLockPlugin extends Plugin {
     @PluginMethod public void reset(PluginCall call) {
         if (Prefs.hasPin(getContext()) && !Prefs.pinOk(getContext(), call.getString("pin", ""))) { call.reject("Wrong PIN"); return; }
         getContext().stopService(new Intent(getContext(), TrackerService.class));
+        OwnerPolicy.release(getContext());
         Prefs.p(getContext()).edit().clear().apply();
+        call.resolve();
+    }
+
+    /** Gives up Device Owner and removes all its blocks (needs the PIN). After this the app can be uninstalled. */
+    @PluginMethod public void releaseOwner(PluginCall call) {
+        if (!Prefs.pinOk(getContext(), call.getString("pin", ""))) { call.reject("Wrong PIN"); return; }
+        OwnerPolicy.release(getContext());
         call.resolve();
     }
 

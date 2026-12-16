@@ -89,7 +89,7 @@ function Setup({ load, refresh, setErr }) {
 }
 
 function Protected({ st, load, setErr }) {
-  const [ask, setAsk] = useState(null); // 'stop' | 'pin'
+  const [ask, setAsk] = useState(null); // 'stop' | 'pin' | 'release'
   const p = st.perms || {};
   const done = STEPS.filter(([k]) => p[k]).length;
   const on = st.enabled && st.running;
@@ -123,6 +123,8 @@ function Protected({ st, load, setErr }) {
           </button>
         ))}
       </div>
+
+      <OwnerCard st={st} load={load} />
 
       <Trusted st={st} load={load} setErr={setErr} />
 
@@ -162,6 +164,7 @@ function PinSheet({ mode, onClose, done }) {
     setErr('');
     try {
       if (mode === 'stop') await TrackLock.stop({ pin: a });
+      else if (mode === 'release') await TrackLock.releaseOwner({ pin: a });
       else {
         if (!/^\d{4,8}$/.test(b)) throw new Error('New PIN must be 4 to 8 digits.');
         await TrackLock.setPin({ oldPin: a, pin: b });
@@ -172,12 +175,13 @@ function PinSheet({ mode, onClose, done }) {
   return (
     <div className="fixed inset-0 z-[2000] bg-black/60 flex items-end justify-center" onClick={onClose}>
       <div className="w-full bg-ink-900 rounded-t-3xl p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
-        <h3 className="font-bold text-lg">{mode === 'stop' ? 'Turn protection off' : 'Change PIN'}</h3>
+        <h3 className="font-bold text-lg">{mode === 'stop' ? 'Turn protection off' : mode === 'release' ? 'Remove maximum protection' : 'Change PIN'}</h3>
         {mode === 'stop' && <p className="text-sm text-amber-300">While off, this phone can't be located or locked.</p>}
+        {mode === 'release' && <p className="text-sm text-amber-300">Factory reset and uninstalling will be possible again. Tracking keeps working.</p>}
         <input className="input" type="password" inputMode="numeric" placeholder={mode === 'stop' ? 'Your TrackLock PIN' : 'Current PIN'} value={a} onChange={(e) => setA(e.target.value)} />
         {mode === 'pin' && <input className="input" type="password" inputMode="numeric" placeholder="New PIN (4–8 digits)" value={b} onChange={(e) => setB(e.target.value)} />}
         {err && <p className="text-sm text-red-400">{err}</p>}
-        <div className="flex gap-2"><button className="btn-ghost flex-1" onClick={onClose}>Cancel</button><button className={mode === 'stop' ? 'btn-danger flex-1' : 'btn-primary flex-1'} onClick={go}>{mode === 'stop' ? 'Turn off' : 'Save'}</button></div>
+        <div className="flex gap-2"><button className="btn-ghost flex-1" onClick={onClose}>Cancel</button><button className={mode === 'pin' ? 'btn-primary flex-1' : 'btn-danger flex-1'} onClick={go}>{mode === 'stop' ? 'Turn off' : mode === 'release' ? 'Remove' : 'Save'}</button></div>
       </div>
     </div>
   );
@@ -198,6 +202,21 @@ function Trusted({ st, load, setErr }) {
         <input key={i} className="input" inputMode="tel" placeholder={`Number ${i + 1}${i ? ' (optional)' : ''}`} value={n} onChange={(e) => setNums(nums.map((x, j) => (j === i ? e.target.value : x)))} />
       ))}
       <button className="btn-primary w-full" onClick={save}>{saved ? 'Saved ✓' : 'Save numbers'}</button>
+    </div>
+  );
+}
+
+function OwnerCard({ st }) {
+  const [ask, setAsk] = useState(false);
+  const owner = st.perms?.owner;
+  return (
+    <div className={`card p-4 space-y-2 ${owner ? 'border-emerald-500/30' : ''}`}>
+      <p className="font-semibold text-sm">{owner ? 'Maximum protection is ON' : 'Maximum protection is off'}</p>
+      {owner
+        ? <p className="text-xs text-slate-400">Factory reset is removed from Settings, TrackLock can't be uninstalled, no safe mode, and the lock screen can't be escaped. Keep your Google account signed in on this phone, so a recovery-mode reset still asks for it.</p>
+        : <p className="text-xs text-slate-400">A thief could factory-reset this phone from Settings. To block that, open the dashboard → <b>Add a phone → Maximum</b>. It works on a new or reset phone by QR code, or on this phone with a computer (adb).</p>}
+      {owner && <button className="text-xs text-red-400" onClick={() => setAsk(true)}>Remove maximum protection…</button>}
+      {ask && <PinSheet mode="release" onClose={() => setAsk(false)} done={() => setAsk(false)} />}
     </div>
   );
 }

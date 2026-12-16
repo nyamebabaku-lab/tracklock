@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Battery, BatteryCharging, Bell, BellOff, Camera, Crosshair, Lock, LockOpen, Siren, Settings2, ShieldAlert, Trash2, Wifi, WifiOff, AlertTriangle, RefreshCw, X } from 'lucide-react';
 import Map from '../components/Map';
+import AddDevice from './AddDevice';
 import { api, friendly } from '../lib/supabase';
 import { useStore } from '../store';
 import { ago, online, fmtTime, KIND, STATUS, eventText, ALERT_KINDS, PHOTO_REASON } from '../lib/format';
@@ -29,8 +30,10 @@ export default function Devices({ refresh, error }) {
 }
 
 function DeviceList({ devices, onSelect, refresh }) {
+  const [adding, setAdding] = useState(false);
   return (
     <div className="p-3 space-y-2">
+      {adding && <AddDevice onClose={() => setAdding(false)} />}
       <div className="flex items-center justify-between px-1 py-2">
         <h2 className="font-bold text-lg">My devices</h2>
         <button className="btn-ghost px-3 py-2" onClick={refresh} aria-label="Refresh"><RefreshCw size={16} /></button>
@@ -42,6 +45,7 @@ function DeviceList({ devices, onSelect, refresh }) {
         </div>
       )}
       {devices.map((d) => <DeviceRow key={d.id} d={d} onClick={() => onSelect(d.id)} />)}
+      <button className="btn-primary w-full mt-2" onClick={() => setAdding(true)}>+ Add a phone</button>
     </div>
   );
 }
@@ -121,6 +125,11 @@ function DevicePanel({ dev, refresh, onBack }) {
         <Stat icon={dev.charging ? <BatteryCharging size={15} className="text-emerald-400" /> : <Battery size={15} />} label="Battery" value={dev.battery != null ? `${dev.battery}%${dev.charging ? ' charging' : ''}` : '—'} />
         <Stat icon={<Crosshair size={15} />} label="Location" value={dev.fix_at ? ago(dev.fix_at) : 'none yet'} sub={dev.acc ? `± ${Math.round(dev.acc)} m` : ''} />
         <Stat icon={<Lock size={15} />} label="Screen" value={dev.locked ? 'Locked by you' : 'Normal'} sub={dev.alarm_on ? 'Alarm ringing' : ''} />
+        <div className="col-span-2 text-xs border-t border-white/5 pt-2">
+          {dev.status?.owner
+            ? <span className="text-emerald-300">Maximum protection: factory reset and uninstall are blocked</span>
+            : <span className="text-slate-400">Standard protection. Factory reset is still possible from Settings.</span>}
+        </div>
       </div>
 
       {dev.lat != null && (

@@ -30,7 +30,7 @@ public final class LockOverlay {
     private static final Handler H = new Handler(Looper.getMainLooper());
     private LockOverlay() {}
 
-    public static boolean canShow(Context c) { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(c); }
+    public static boolean canShow(Context c) { return OwnerPolicy.isOwner(c) || Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(c); }
     public static boolean showing() { return view != null; }
 
     /** Saves the lock so it comes back after a restart, then draws it. Returns false if the overlay permission is missing. */
@@ -52,6 +52,7 @@ public final class LockOverlay {
 
     @SuppressLint("SetTextI18n")
     private static void show(Context c) {
+        if (OwnerPolicy.isOwner(c)) { LockActivity.open(c); return; }   // pinned screen: no home, recents, status bar or power menu
         if (view != null || !canShow(c)) return;
         WindowManager wm = (WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
         int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
@@ -62,6 +63,13 @@ public final class LockOverlay {
         lp.gravity = Gravity.CENTER;
         lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
 
+        View root = buildView(c);
+        try { wm.addView(root, lp); view = root; } catch (Exception e) { view = null; }
+    }
+
+    /** The lock screen itself: used as an overlay window, or as the pinned LockActivity on Device Owner phones. */
+    @SuppressLint("SetTextI18n")
+    static View buildView(Context c) {
         float dp = c.getResources().getDisplayMetrics().density;
         LinearLayout root = new LinearLayout(c) {
             @Override public boolean dispatchKeyEvent(KeyEvent e) {
@@ -132,10 +140,12 @@ public final class LockOverlay {
         root.addView(go, wide2);
         root.addView(err, mt(8, dp));
 
-        try { wm.addView(root, lp); view = root; } catch (Exception e) { view = null; }
+        return root;
     }
 
     private static void hide(Context c) {
+        LockActivity.close();
+        OwnerPolicy.statusBar(c, false);
         if (view == null) return;
         try { ((WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).removeView(view); } catch (Exception ignored) {}
         view = null;

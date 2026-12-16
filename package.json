@@ -21,6 +21,7 @@
     "@supabase/supabase-js": "^2.119.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.468.0",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

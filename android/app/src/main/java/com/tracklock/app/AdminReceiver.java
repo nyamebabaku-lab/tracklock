@@ -22,6 +22,15 @@ public class AdminReceiver extends DeviceAdminReceiver {
         }
     }
 
+    /** Device Owner set up (QR code or adb): switch the protections on straight away. */
+    @Override public void onProfileProvisioningComplete(Context c, Intent i) {
+        OwnerPolicy.apply(c);
+        Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        if (open != null) try { c.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) {}
+    }
+
+    @Override public void onEnabled(Context c, Intent i) { OwnerPolicy.apply(c); }
+
     @Override public void onPasswordSucceeded(Context c, Intent i, UserHandle user) {
         Prefs.p(c).edit().putInt("screen_fails", 0).apply();
     }

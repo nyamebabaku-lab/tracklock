@@ -42,7 +42,7 @@ import java.util.concurrent.Executors;
  * picks up commands (lock / alarm / locate / lost mode) and restarts itself after reboots or being killed.
  */
 public class TrackerService extends Service {
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = "1.2.0";
     private static final String CH = "tracklock_protect";
     private static final int NOTE_ID = 7101;
     private static volatile boolean running;
@@ -95,6 +95,7 @@ public class TrackerService extends Service {
         running = true;
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         goForeground();
+        OwnerPolicy.apply(this);
         LockOverlay.restore(this);
         watchNetwork();
         h.post(tick);
@@ -240,6 +241,8 @@ public class TrackerService extends Service {
             if (System.currentTimeMillis() - lastStoredAt > Prefs.intervalS(TrackerService.this) * 1000L + 30000) onFix(bestLastKnown(), "last_known", false);
             // Give the SIM ~90 s after start-up to register before comparing (avoids a false "SIM removed" at boot).
             if (SystemClock.elapsedRealtime() - startedAt > 90000) SimWatch.check(TrackerService.this);
+            // Re-check the Device Owner protections every ~10 minutes (cheap; nothing happens if not Device Owner).
+            if (++ticks % 10 == 0) OwnerPolicy.apply(TrackerService.this);
             sync();
             h.postDelayed(this, Prefs.lost(TrackerService.this) ? 20000 : 60000);
         }
@@ -256,6 +259,7 @@ public class TrackerService extends Service {
     }
 
     private volatile boolean syncing;
+    private int ticks;
 
     private void sync() {
         if (syncing) return;
@@ -303,7 +307,7 @@ public class TrackerService extends Service {
         Prefs.p(this).edit().putBoolean("lost", lost).putInt("interval_s", iv)
             .putString("lock_msg", r.optString("lock_message", Prefs.lockMessage(this)))
             .putString("lock_phone", r.optString("contact_phone", Prefs.lockPhone(this))).apply();
-        if (changed) h.post(() -> { listen(); goForeground(); });
+        if (changed) h.post(() -> { listen(); goForeground(); OwnerPolicy.lost(this, lost); });
     }
 
     /** Runs one command from the dashboard (on the main thread). */

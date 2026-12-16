@@ -15,7 +15,7 @@ run('npx vite build', { VITE_NATIVE: '1', OUT_DIR: 'build/app' });
 if (!existsSync('android')) run('npx cap add android');
 
 const javaDir = `android/app/src/main/java/${PKG.replace(/\./g, '/')}`;
-for (const f of ['Prefs', 'Db', 'Api', 'AlarmPlayer', 'LockOverlay', 'TrackerService', 'BootReceiver', 'AdminReceiver', 'TrackLockPlugin', 'SmsCommands', 'SimWatch', 'CaptureActivity']) {
+for (const f of ['Prefs', 'Db', 'Api', 'AlarmPlayer', 'LockOverlay', 'TrackerService', 'BootReceiver', 'AdminReceiver', 'TrackLockPlugin', 'SmsCommands', 'SimWatch', 'CaptureActivity', 'OwnerPolicy', 'LockActivity', 'ProvisioningActivity']) {
   writeFileSync(`${javaDir}/${f}.java`, readFileSync(`native/android/${f}.java`, 'utf8').replaceAll('__PKG__', PKG));
 }
 writeFileSync(`${javaDir}/MainActivity.java`, `package ${PKG};
@@ -65,6 +65,21 @@ patch('android/app/src/main/AndroidManifest.xml', (s) => {
         <activity android:name=".CaptureActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
             android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:launchMode="singleInstance" android:showWhenLocked="true" />
     </application>`);
+  // M3: Device Owner (pinned lock screen + QR setup screens for Android 10+).
+  if (!s.includes('.LockActivity')) s = s.replace('    </application>', `        <activity android:name=".LockActivity" android:exported="false" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:excludeFromRecents="true" android:launchMode="singleInstance" android:lockTaskMode="if_whitelisted" android:showWhenLocked="true" android:turnScreenOn="true" />
+        <activity android:name=".ProvisioningActivity" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.app.action.GET_PROVISIONING_MODE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.app.action.ADMIN_POLICY_COMPLIANCE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>`);
+  if (!s.includes('PROFILE_PROVISIONING_COMPLETE')) s = s.replace('<action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />', '<action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />\n                <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />');
   if (!s.includes('android.hardware.camera.front')) s = s.replace('<uses-permission android:name="android.permission.INTERNET" />', '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-feature android:name="android.hardware.camera.front" android:required="false" />\n    <uses-feature android:name="android.hardware.telephony" android:required="false" />');
   return s;
 });

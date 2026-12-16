@@ -1,6 +1,6 @@
 # TrackLock Pro
 
-Find, track and lock your own devices — online and offline. Milestones 1–2 (Android + web dashboard).
+Find, track and lock your own devices — online and offline. Milestones 1–3 (Android + web dashboard).
 
 ## Links
 - Dashboard: https://nyamebabaku-lab.github.io/tracklock/
@@ -17,6 +17,11 @@ Find, track and lock your own devices — online and offline. Milestones 1–2 (
   to 3 trusted numbers (reveals the thief's number), lost mode on, front-camera photo, dashboard alert.
 - **M2, thief photo:** invisible capture screen (works over the lock screen) on the 2nd wrong screen password / TrackLock
   PIN (then every 3rd), on SIM change, dashboard "Take photo" or SMS `TL PHOTO`. Queued offline, uploaded later.
+- **M3, maximum protection (Device Owner):** set up by QR code on a new/reset phone (dashboard → Add a phone) or
+  `adb shell dpm set-device-owner com.tracklock.app/.AdminReceiver` on a phone in use. Blocks Settings factory reset,
+  uninstall, safe mode, new users, USB debugging; grants its own permissions; lock screen is pinned (lock-task: no Home,
+  recents, status bar or power menu). Lost mode adds: no airplane mode, location can't be switched off. Recovery-mode resets
+  can't be blocked by any app; Google FRP then needs the phone's Google account. Undo: This phone → Remove maximum protection (PIN).
 - **Web dashboard** (PWA): map of all devices, 24 h / 7 d trail, battery/online/protection status, command log.
   Shows the last saved data with no internet; map tiles you've viewed are cached.
 

@@ -113,6 +113,7 @@ public class SmsCommands extends BroadcastReceiver {
     /** Lost mode decided on the phone: applied now, and told to the server on the next sync. */
     static void setLost(Context c, boolean on) {
         Prefs.p(c).edit().putBoolean("lost", on).putInt("interval_s", on ? 30 : 300).putInt("pending_set_lost", on ? 1 : 0).apply();
+        OwnerPolicy.lost(c, on);
         TrackerService.kick(c);
     }
 
