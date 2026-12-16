@@ -42,13 +42,16 @@ try {
   await page.screenshot({ path: `${SHOTS}/1-devices.png` });
 
   // M3: Add a phone → maximum-protection QR.
-  await page.click('button:has-text("+ Add a phone")');
+  await page.click('button:has-text("+ Add a phone or laptop")');
   await page.click('button:has-text("Maximum (new/reset phone)")');
   await page.waitForSelector('[data-testid=provision-qr]');
   ok('setup QR for maximum protection shows', true);
   await page.screenshot({ path: `${SHOTS}/1b-add-max.png` });
   await page.click('button:has-text("Maximum (phone already in use)")');
   ok('adb command shown', await page.isVisible('text=adb shell dpm set-device-owner com.tracklock.app/.AdminReceiver'));
+  await page.click('button:has-text("Windows laptop/PC")');
+  ok('Windows setup with download link', await page.isVisible('[data-testid=windows-setup] a[href$="TrackLockPro-Windows.exe"]'));
+  await page.screenshot({ path: `${SHOTS}/1c-add-windows.png` });
   await page.click('button[aria-label=Close]');
   ok('device shows standard protection before Device Owner', true);
 

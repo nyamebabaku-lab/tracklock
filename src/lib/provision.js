@@ -1,4 +1,5 @@
 // Device Owner setup ("maximum protection"): the QR code Android's first-start wizard reads (tap the welcome screen 6 times).
+export const WINDOWS_URL = 'https://github.com/nyamebabaku-lab/tracklock/releases/download/windows/TrackLockPro-Windows.exe';
 export const APK_URL = 'https://github.com/nyamebabaku-lab/tracklock/releases/latest/download/TrackLockPro.apk';
 // SHA-256 of the TrackLock signing certificate (tracklock-signing/tracklock-upload.p12), base64url without padding.
 export const SIGNATURE_CHECKSUM = '_FHPthXcP1VxyAousIHBIuzpHp2YNE_0PtNMYTua0UM';

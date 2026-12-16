@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { X, Copy, Check } from 'lucide-react';
-import { APK_URL, ADB_COMMAND, provisioningPayload } from '../lib/provision';
+import { APK_URL, WINDOWS_URL, ADB_COMMAND, provisioningPayload } from '../lib/provision';
 
 const TABS = [
   ['normal', 'Normal'],
   ['max', 'Maximum (new/reset phone)'],
   ['adb', 'Maximum (phone already in use)'],
+  ['windows', 'Windows laptop/PC'],
 ];
 
 /** How to add a phone: normal install, or Device Owner ("maximum protection") by QR code or adb. */
@@ -27,10 +28,24 @@ export default function AddDevice({ onClose }) {
   return (
     <div className="fixed inset-0 z-[2000] bg-black/70 flex items-end md:items-center justify-center" onClick={onClose}>
       <div className="w-full md:max-w-lg max-h-[92vh] overflow-y-auto bg-ink-900 rounded-t-3xl md:rounded-3xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex justify-between items-center"><h3 className="font-bold text-lg">Add a phone</h3><button onClick={onClose} aria-label="Close"><X /></button></div>
+        <div className="flex justify-between items-center"><h3 className="font-bold text-lg">Add a device</h3><button onClick={onClose} aria-label="Close"><X /></button></div>
         <div className="flex gap-1 bg-ink-800 rounded-xl p-1">
           {TABS.map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`flex-1 text-xs font-semibold rounded-lg py-2 ${tab === k ? 'bg-brand-600 text-white' : 'text-slate-400'}`}>{l}</button>)}
         </div>
+
+        {tab === 'windows' && (
+          <div className="space-y-3 text-sm" data-testid="windows-setup">
+            <p className="text-slate-300">Location (Wi-Fi), lock screen, loud alarm, webcam photo of whoever types a wrong password, and alerts. It runs in the background from start-up, even before anyone signs in, and can only be removed with your TrackLock PIN.</p>
+            <ol className="list-decimal pl-5 space-y-1 text-slate-300">
+              <li>On the laptop, download <b>TrackLockPro-Windows.exe</b> (button below).</li>
+              <li>Run it and choose <b>Yes</b> when Windows asks for admin permission. If a blue "Windows protected your PC" box appears: <b>More info → Run anyway</b>.</li>
+              <li>Sign in with <b>this same account</b>, name the laptop, choose a PIN (4–8 digits) and tap <b>Protect this laptop</b>.</li>
+              <li>For precise locations: Settings → Privacy &amp; security → Location → turn on Location services and "Let desktop apps access your location".</li>
+            </ol>
+            <a className="btn-primary block text-center" href={WINDOWS_URL}>Download for Windows</a>
+            <p className="text-xs text-slate-500">Windows 10 or 11. No internet? It keeps recording and sends everything when it's back online.</p>
+          </div>
+        )}
 
         {tab === 'normal' && (
           <div className="space-y-3 text-sm">

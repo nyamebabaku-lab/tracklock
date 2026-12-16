@@ -34,6 +34,8 @@ public final class Api {
         h.setRequestProperty("Content-Type", "application/json");
         h.setRequestProperty("apikey", Prefs.anon(c));
         h.setRequestProperty("Authorization", "Bearer " + Prefs.anon(c));
+        // The functions live in the "public" schema; without this the server looks in its first exposed schema and fails.
+        h.setRequestProperty("Content-Profile", "public");
         try (OutputStream o = h.getOutputStream()) { o.write(args.toString().getBytes("UTF-8")); }
         int code = h.getResponseCode();
         InputStream in = code >= 400 ? h.getErrorStream() : h.getInputStream();

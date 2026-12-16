@@ -7,3 +7,6 @@ shots/
 android/app/build/
 android/.gradle/
 android/build/
+windows/bin/
+windows/obj/
+windows/BuildInfo.cs

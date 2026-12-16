@@ -30,6 +30,13 @@ try {
   const key2 = again.data.device_key;
   ok('old key stops working after re-enroll', !!(await rpc(anon, 'tracklock_report', { p_key: key, p_points: [] })).error);
 
+  // Exactly what the Android / Windows apps send (plain HTTP, not supabase-js): must reach public.tracklock_report.
+  const raw = await fetch(`${URL_}/rest/v1/rpc/tracklock_report`, { method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', 'Content-Profile': 'public' }, body: JSON.stringify({ p_key: key2, p_points: [], p_status: {} }) });
+  ok('native apps\' plain HTTP request works (Content-Profile: public)', raw.ok, await raw.text());
+  const javaSrc = (await import('fs')).readFileSync(new URL('../native/android/Api.java', import.meta.url), 'utf8');
+  const csSrc = (await import('fs')).readFileSync(new URL('../windows/Api.cs', import.meta.url), 'utf8');
+  ok('Android and Windows code send Content-Profile: public', javaSrc.includes('"Content-Profile", "public"') && csSrc.includes('"Content-Profile", "public"'));
+
   const t0 = Date.now();
   const pts = [0, 1, 2].map((i) => ({ id: randomUUID(), at: new Date(t0 - (3 - i) * 60000).toISOString(), lat: 5.6037 + i * 0.001, lng: -0.187 + i * 0.001, acc: 12, battery: 80 - i, source: 'gps' }));
   const rep = await rpc(anon, 'tracklock_report', { p_key: key2, p_points: pts, p_status: { battery: 78, charging: false, network: 'wifi', version: '1.0.1', perms: { location: true } } });

@@ -54,7 +54,7 @@ wake sleeping Android phones. Row level security: an owner sees only their own d
 - ✅ **M1** (2026-12-16) Android agent core: register device, GPS + offline queue, dashboard map, lock/alarm
 - ✅ **M2** (2026-12-16) SMS commands, SIM-change alert, thief photo
 - ✅ **M3** (2026-12-16) Device Owner mode: QR provisioning, factory-reset block, FRP, uninstall block
-- **M4** Windows agent
+- ✅ **M4** (2026-12-16) Windows agent: SYSTEM scheduled task + per-user helper, location (Wi-Fi/IP), lock screen, alarm, webcam photo on wrong password/PIN, offline queue, PIN-protected removal
 - **M5** iPhone helper + Mac agent
 - **M6** Productise: accounts, licences/trial, admin app, flyers
 

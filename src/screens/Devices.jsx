@@ -45,7 +45,7 @@ function DeviceList({ devices, onSelect, refresh }) {
         </div>
       )}
       {devices.map((d) => <DeviceRow key={d.id} d={d} onClick={() => onSelect(d.id)} />)}
-      <button className="btn-primary w-full mt-2" onClick={() => setAdding(true)}>+ Add a phone</button>
+      <button className="btn-primary w-full mt-2" onClick={() => setAdding(true)}>+ Add a phone or laptop</button>
     </div>
   );
 }

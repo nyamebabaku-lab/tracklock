@@ -1,0 +1,37 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', 'scripts/windows.mjs', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows
+  cancel-in-progress: true
+
+jobs:
+  exe:
+    runs-on: ubuntu-latest
+    env:
+      VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+      VERSION_PATCH: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: node scripts/windows.mjs
+      - name: Publish to the fixed "windows" release (download link never changes; not marked latest so the Android link stays right)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp windows/bin/Release/net48/TrackLockPro.exe TrackLockPro-Windows.exe
+          gh release view windows >/dev/null 2>&1 || gh release create windows --title "TrackLock Pro for Windows" --latest=false \
+            --notes "TrackLockPro-Windows.exe: download on each Windows laptop/PC, run it, say Yes to the admin prompt, sign in and choose a PIN. Windows SmartScreen may warn (the app isn't code-signed yet): More info → Run anyway."
+          gh release upload windows TrackLockPro-Windows.exe --clobber
+          gh release edit windows --title "TrackLock Pro for Windows 1.0.${{ github.run_number }}" --latest=false
