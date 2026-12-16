@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   app:
-    runs-on: macos-14
+    runs-on: macos-latest
     env:
       VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
