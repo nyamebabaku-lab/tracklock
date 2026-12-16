@@ -28,10 +28,11 @@ namespace TrackLock
         string lockedSid;
         volatile bool syncing, kick;
         DateTime lastSyncOk = DateTime.MinValue;
+        DateTime nextUpdateCheck = DateTime.UtcNow.AddMinutes(3);
 
         public static void Run()
         {
-            using (var single = new Mutex(true, @"Global\TrackLockSystemAgent", out var first))
+            using (var single = new Mutex(true, string.IsNullOrEmpty(Paths.TestData) ? @"Global\TrackLockSystemAgent" : @"Global\TrackLockSystemAgentTest", out var first))
             {
                 if (!first) return;
                 Paths.Prepare();
@@ -46,6 +47,7 @@ namespace TrackLock
             if (cfg == null) { Log.Write("not set up"); return; }
             LoadState();
             WatchWrongPasswords();
+            Updater.CleanOld();
             while (true)
             {
                 try { Tick(); } catch (Exception e) { Log.Write("tick: " + e); }
@@ -85,6 +87,12 @@ namespace TrackLock
                     f = f ?? await Locator.ByIp();
                     if (f != null) AddFix(f, null);
                 });
+            }
+
+            if (now >= nextUpdateCheck)
+            {
+                nextUpdateCheck = now.AddHours(6);
+                Task.Run(async () => { try { await Updater.Check(); } catch (Exception e) { Log.Write("update check: " + e.GetBaseException().Message); } });
             }
 
             var syncEvery = cfg.Lost ? 20 : 60;

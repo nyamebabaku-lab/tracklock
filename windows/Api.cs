@@ -62,6 +62,13 @@ namespace TrackLock
             return J.Obj(body).S_("access_token");
         }
 
+        public static async Task<byte[]> GetBytes(string url)
+        {
+            var res = await Http.GetAsync(url).ConfigureAwait(false);
+            res.EnsureSuccessStatusCode();
+            return await res.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+        }
+
         public static async Task<string> Get(string url)
         {
             var res = await Http.GetAsync(url).ConfigureAwait(false);

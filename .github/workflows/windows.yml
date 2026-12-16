@@ -31,7 +31,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp windows/bin/Release/net48/TrackLockPro.exe TrackLockPro-Windows.exe
+          echo "1.0.${{ github.run_number }} $(sha256sum TrackLockPro-Windows.exe | cut -d' ' -f1)" > version.txt   # read by installed laptops' self-update
           gh release view windows >/dev/null 2>&1 || gh release create windows --title "TrackLock Pro for Windows" --latest=false \
             --notes "TrackLockPro-Windows.exe: download on each Windows laptop/PC, run it, say Yes to the admin prompt, sign in and choose a PIN. Windows SmartScreen may warn (the app isn't code-signed yet): More info → Run anyway."
-          gh release upload windows TrackLockPro-Windows.exe --clobber
+          gh release upload windows TrackLockPro-Windows.exe version.txt --clobber
           gh release edit windows --title "TrackLock Pro for Windows 1.0.${{ github.run_number }}" --latest=false

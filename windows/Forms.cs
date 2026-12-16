@@ -91,6 +91,15 @@ namespace TrackLock
             var last = st.S_("last_sync");
             b.Controls.Add(Ui.Label("Last contact with the server: " + (last == "" ? "not yet" : DateTime.Parse(last).ToLocalTime().ToString("g")), 10, false, Ui.Muted));
             if (st.B("lost")) b.Controls.Add(Ui.Label("LOST MODE is on: location every 30 seconds.", 10, true, Color.FromArgb(252, 165, 165)));
+            var here = Path.GetFullPath(Application.ExecutablePath);
+            if (!string.Equals(here, Path.GetFullPath(Paths.InstalledExe), StringComparison.OrdinalIgnoreCase) && File.Exists(Paths.InstalledExe))
+            {
+                var installed = FileVersionInfo.GetVersionInfo(Paths.InstalledExe).FileVersion ?? "?";
+                b.Controls.Add(Ui.Label("Installed version: " + installed + " · this file: " + Program.Version, 10, false, Ui.Muted));
+                var up = Ui.Button("Update to version " + Program.Version);
+                up.Click += (s, e) => { if (Installer.RelaunchElevated("--update")) f.Close(); };
+                b.Controls.Add(up);
+            }
             var open = Ui.Button("Open my TrackLock dashboard");
             open.Click += (s, e) => Process.Start("https://nyamebabaku-lab.github.io/tracklock/");
             b.Controls.Add(open);
