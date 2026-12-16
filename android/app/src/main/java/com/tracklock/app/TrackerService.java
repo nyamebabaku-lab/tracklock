@@ -1,0 +1,386 @@
+package com.tracklock.app;
+
+import android.Manifest;
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * The always-on protection: records GPS into the offline queue, uploads when there's internet,
+ * picks up commands (lock / alarm / locate / lost mode) and restarts itself after reboots or being killed.
+ */
+public class TrackerService extends Service {
+    public static final String VERSION = "1.0.0";
+    private static final String CH = "tracklock_protect";
+    private static final int NOTE_ID = 7101;
+    private static volatile boolean running;
+
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private LocationManager lm;
+    private long lastStoredAt;
+    private long lastPointTime;
+    private int listeningInterval = -1;
+    private ConnectivityManager.NetworkCallback netCb;
+
+    public static boolean isRunning() { return running; }
+
+    public static void start(Context c) {
+        if (!Prefs.enabled(c)) return;
+        try { ContextCompat.startForegroundService(c, new Intent(c, TrackerService.class)); } catch (Exception ignored) {}
+        scheduleWatchdog(c);
+    }
+
+    /** Ask the running service to sync now (after unlock, a test, or a new setting). */
+    public static void kick(Context c) {
+        if (!Prefs.enabled(c)) return;
+        try { ContextCompat.startForegroundService(c, new Intent(c, TrackerService.class).setAction("kick")); } catch (Exception ignored) {}
+    }
+
+    /** Every ~15 minutes Android wakes BootReceiver, which restarts the service if something killed it. */
+    public static void scheduleWatchdog(Context c) {
+        try {
+            AlarmManager am = (AlarmManager) c.getSystemService(ALARM_SERVICE);
+            PendingIntent pi = PendingIntent.getBroadcast(c, 1, new Intent(c, BootReceiver.class).setAction(BootReceiver.WATCHDOG), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 15 * 60000L, AlarmManager.INTERVAL_FIFTEEN_MINUTES, pi);
+        } catch (Exception ignored) {}
+    }
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        running = true;
+        lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        goForeground();
+        LockOverlay.restore(this);
+        watchNetwork();
+        h.post(tick);
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        goForeground();
+        if (!Prefs.enabled(this)) { stopSelf(); return START_NOT_STICKY; }
+        listen();
+        if (intent != null && "kick".equals(intent.getAction())) sync();
+        return START_STICKY;
+    }
+
+    @Override public void onDestroy() {
+        running = false;
+        h.removeCallbacksAndMessages(null);
+        try { lm.removeUpdates(listener); } catch (Exception ignored) {}
+        if (netCb != null) try { ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(netCb); } catch (Exception ignored) {}
+        super.onDestroy();
+        // Killed but still meant to protect → come back.
+        if (Prefs.enabled(this)) start(this);
+    }
+
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        if (Prefs.enabled(this)) start(this);
+        super.onTaskRemoved(rootIntent);
+    }
+
+    // ---------- foreground notification ----------
+    private void goForeground() {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH) == null) {
+            NotificationChannel ch = new NotificationChannel(CH, "Protection", NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("Shows that TrackLock Pro is protecting this device");
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+        }
+        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        PendingIntent pi = open == null ? null : PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new NotificationCompat.Builder(this, CH)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("Protected by TrackLock Pro")
+            .setContentText(Prefs.lost(this) ? "Lost mode: reporting location every 30 seconds" : "This device can be located and locked by its owner")
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(pi)
+            .build();
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, hasLocation() ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            else startForeground(NOTE_ID, n);
+        } catch (Exception e) {
+            try { startForeground(NOTE_ID, n); } catch (Exception ignored) {}
+        }
+    }
+
+    // ---------- location ----------
+    private boolean hasLocation() {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private final LocationListener listener = new LocationListener() {
+        @Override public void onLocationChanged(Location l) { onFix(l, "gps".equals(l.getProvider()) ? "gps" : "network", false); }
+        @Override public void onStatusChanged(String p, int s, Bundle e) {}
+        @Override public void onProviderEnabled(String p) {}
+        @Override public void onProviderDisabled(String p) {}
+    };
+
+    @SuppressWarnings("MissingPermission")
+    private void listen() {
+        int iv = Prefs.intervalS(this);
+        if (iv == listeningInterval || !hasLocation()) return;
+        try { lm.removeUpdates(listener); } catch (Exception ignored) {}
+        long ms = Math.max(10, iv) * 1000L;
+        try { if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, ms, 0, listener, Looper.getMainLooper()); } catch (Exception ignored) {}
+        try { if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, ms, 0, listener, Looper.getMainLooper()); } catch (Exception ignored) {}
+        listeningInterval = iv;
+    }
+
+    /** Stores at most one point per interval (the better of GPS / network), or always when forced (Locate now). */
+    private void onFix(Location l, String source, boolean force) {
+        if (l == null || l.getTime() == lastPointTime) return;
+        long now = System.currentTimeMillis();
+        long gap = Prefs.intervalS(this) * 1000L - 5000;
+        if (!force && now - lastStoredAt < gap) return;
+        if (!force && l.hasAccuracy() && l.getAccuracy() > 2000) return;
+        lastStoredAt = now;
+        lastPointTime = l.getTime();
+        Db.get(this).addPoint(l, battery()[0], source);
+    }
+
+    @SuppressWarnings("MissingPermission")
+    private Location bestLastKnown() {
+        if (!hasLocation()) return null;
+        Location best = null;
+        for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER}) {
+            try {
+                Location l = lm.getLastKnownLocation(p);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            } catch (Exception ignored) {}
+        }
+        return best;
+    }
+
+    /** Locate now: get one fresh fix (up to 45 s), store it, upload, and report it back. */
+    @SuppressWarnings("MissingPermission")
+    private void locateNow(String cmdId) {
+        if (!hasLocation()) { ack(cmdId, "failed", obj("error", "Location permission is off")); return; }
+        final boolean[] done = {false};
+        LocationListener once = new LocationListener() {
+            @Override public void onLocationChanged(Location l) {
+                if (done[0]) return;
+                done[0] = true;
+                try { lm.removeUpdates(this); } catch (Exception ignored) {}
+                onFix(l, "locate", true);
+                JSONObject r = new JSONObject();
+                try { r.put("lat", l.getLatitude()); r.put("lng", l.getLongitude()); r.put("acc", l.getAccuracy()); } catch (Exception ignored) {}
+                ack(cmdId, "done", r);
+                sync();
+            }
+            @Override public void onStatusChanged(String p, int s, Bundle e) {}
+            @Override public void onProviderEnabled(String p) {}
+            @Override public void onProviderDisabled(String p) {}
+        };
+        try { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0, once, Looper.getMainLooper()); } catch (Exception ignored) {}
+        try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 0, 0, once, Looper.getMainLooper()); } catch (Exception ignored) {}
+        h.postDelayed(() -> {
+            if (done[0]) return;
+            done[0] = true;
+            try { lm.removeUpdates(once); } catch (Exception ignored) {}
+            Location l = bestLastKnown();
+            if (l != null) { onFix(l, "last_known", true); ack(cmdId, "done", obj("note", "No fresh fix; sent last known position")); }
+            else ack(cmdId, "failed", obj("error", "No location available (GPS off or indoors)"));
+            sync();
+        }, 45000);
+    }
+
+    // ---------- loop + sync ----------
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            listen();
+            // Indoors GPS may never fire: fall back to the newest known position so the trail has no holes.
+            if (System.currentTimeMillis() - lastStoredAt > Prefs.intervalS(TrackerService.this) * 1000L + 30000) onFix(bestLastKnown(), "last_known", false);
+            sync();
+            h.postDelayed(this, Prefs.lost(TrackerService.this) ? 20000 : 60000);
+        }
+    };
+
+    private void watchNetwork() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            netCb = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network n) { h.postDelayed(TrackerService.this::sync, 3000); }
+            };
+            cm.registerDefaultNetworkCallback(netCb);
+        } catch (Exception ignored) {}
+    }
+
+    private volatile boolean syncing;
+
+    private void sync() {
+        if (syncing) return;
+        syncing = true;
+        io.execute(() -> {
+            PowerManager.WakeLock wl = null;
+            try {
+                wl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tracklock:sync");
+                wl.acquire(60000);
+                flushAcks();
+                for (int round = 0; round < 10; round++) {
+                    List<String> ids = new ArrayList<>();
+                    JSONArray pts = Db.get(this).batch(300, ids);
+                    JSONObject args = new JSONObject();
+                    args.put("p_key", Prefs.key(this));
+                    args.put("p_points", pts);
+                    args.put("p_status", status());
+                    JSONObject res = new JSONObject(Api.rpc(this, "tracklock_report", args));
+                    Db.get(this).deletePoints(ids);
+                    Prefs.p(this).edit().putLong("last_sync", System.currentTimeMillis()).putString("last_error", "").apply();
+                    applySettings(res);
+                    JSONArray cmds = res.optJSONArray("commands");
+                    if (cmds != null) for (int i = 0; i < cmds.length(); i++) { JSONObject c = cmds.getJSONObject(i); h.post(() -> run(c)); }
+                    if (ids.size() < 300) break;
+                }
+            } catch (Api.ApiError e) {
+                Prefs.p(this).edit().putString("last_error", e.unknownDevice() ? "This device was removed from your dashboard. Set it up again." : e.getMessage()).apply();
+            } catch (Exception e) {
+                Prefs.p(this).edit().putString("last_error", "Offline — saved on the phone, will send later").apply();
+            } finally {
+                syncing = false;
+                if (wl != null && wl.isHeld()) wl.release();
+            }
+        });
+    }
+
+    private void applySettings(JSONObject r) {
+        boolean lost = r.optBoolean("lost_mode", false);
+        int iv = r.optInt("interval_s", 300);
+        boolean changed = lost != Prefs.lost(this) || iv != Prefs.intervalS(this);
+        Prefs.p(this).edit().putBoolean("lost", lost).putInt("interval_s", iv)
+            .putString("lock_msg", r.optString("lock_message", Prefs.lockMessage(this)))
+            .putString("lock_phone", r.optString("contact_phone", Prefs.lockPhone(this))).apply();
+        if (changed) h.post(() -> { listen(); goForeground(); });
+    }
+
+    /** Runs one command from the dashboard (on the main thread). */
+    private void run(JSONObject c) {
+        String id = c.optString("id"), kind = c.optString("kind");
+        JSONObject p = c.optJSONObject("payload");
+        if (p == null) p = new JSONObject();
+        switch (kind) {
+            case "locate": locateNow(id); break;
+            case "lock": {
+                boolean overlay = LockOverlay.lock(this, p.optString("message", Prefs.lockMessage(this)), p.optString("phone", Prefs.lockPhone(this)));
+                boolean screen = lockScreen();
+                JSONObject r = new JSONObject();
+                try { r.put("overlay", overlay); r.put("screen_locked", screen); } catch (Exception ignored) {}
+                ack(id, overlay || screen ? "done" : "failed", r);
+                break;
+            }
+            case "unlock": LockOverlay.unlock(this); AlarmPlayer.stop(this); ack(id, "done", null); break;
+            case "alarm": AlarmPlayer.start(this, Math.max(10, Math.min(p.optInt("seconds", 120), 600)) * 1000L); ack(id, AlarmPlayer.playing() ? "done" : "failed", null); break;
+            case "stop_alarm": AlarmPlayer.stop(this); ack(id, "done", null); break;
+            case "lost_on": case "lost_off": ack(id, "done", null); break;
+            default: ack(id, "failed", obj("error", "Unknown command"));
+        }
+        sync();
+    }
+
+    private boolean lockScreen() {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+            if (dpm.isAdminActive(new ComponentName(this, AdminReceiver.class))) { dpm.lockNow(); return true; }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    private void ack(String id, String status, JSONObject result) {
+        Db.get(this).addAck(id, status, result);
+        io.execute(this::flushAcks);
+    }
+
+    private void flushAcks() {
+        for (String[] a : Db.get(this).acks()) {
+            try {
+                JSONObject args = new JSONObject();
+                args.put("p_key", Prefs.key(this));
+                args.put("p_command", a[0]);
+                args.put("p_status", a[1]);
+                args.put("p_result", new JSONObject(a[2]));
+                Api.rpc(this, "tracklock_ack", args);
+                Db.get(this).deleteAck(a[0]);
+            } catch (Api.ApiError e) {
+                Db.get(this).deleteAck(a[0]);   // server refused (e.g. command deleted) — don't retry forever
+            } catch (Exception e) {
+                return;                         // offline — try again next sync
+            }
+        }
+    }
+
+    // ---------- status ----------
+    private int[] battery() {
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (b == null) return new int[]{-1, 0};
+        int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+        int plugged = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+        return new int[]{level < 0 ? -1 : Math.round(level * 100f / scale), plugged != 0 ? 1 : 0};
+    }
+
+    private String network() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            if (nc == null) return "none";
+            if (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "wifi";
+            if (nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "mobile";
+            return "other";
+        } catch (Exception e) { return "unknown"; }
+    }
+
+    private JSONObject status() throws Exception {
+        int[] b = battery();
+        JSONObject s = new JSONObject();
+        if (b[0] >= 0) s.put("battery", b[0]);
+        s.put("charging", b[1] == 1);
+        s.put("network", network());
+        s.put("locked", Prefs.locked(this));
+        s.put("alarm", AlarmPlayer.playing());
+        s.put("version", VERSION);
+        s.put("perms", TrackLockPlugin.perms(this));
+        return s;
+    }
+
+    private static JSONObject obj(String k, String v) {
+        JSONObject o = new JSONObject();
+        try { o.put(k, v); } catch (Exception ignored) {}
+        return o;
+    }
+}

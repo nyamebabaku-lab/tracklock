@@ -1,0 +1,29 @@
+# TrackLock Pro
+
+Find, track and lock your own devices — online and offline. Milestone 1 (Android + web dashboard).
+
+- **Android app** (`com.tracklock.app`): owner dashboard + **This phone** tab that protects the phone.
+  A native foreground service records GPS every 5 min (30 s in lost mode) into an on-phone queue, uploads when
+  there's internet, and runs commands: **Locate now, Lock (full-screen message + owner number, unlock by
+  dashboard or TrackLock PIN), Alarm (full volume even on silent), Lost mode**. Restarts after reboot, app update,
+  and every 15 min if killed. Switching protection off needs the PIN.
+- **Web dashboard** (PWA): map of all devices, 24 h / 7 d trail, battery/online/protection status, command log.
+  Shows the last saved data with no internet; map tiles you've viewed are cached.
+
+## Data
+Schema `tracklock` (not exposed to REST) in the shared Supabase project; apps only call `public.tracklock_*`
+functions — see `supabase/migrations/0001_tracklock.sql`. Devices authenticate with a secret per-device key
+(only its SHA-256 is stored), so the phone never needs a sign-in token to report.
+
+## Dev
+```
+npm install
+npm run dev                  # dashboard (needs .env.local with VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)
+npm test                     # unit tests
+node scripts/e2e.mjs         # live database test (23 checks, cleans up)
+node scripts/ui-e2e.mjs      # dashboard test in headless Chromium with a simulated phone (needs `npx vite preview --port 4610`)
+node scripts/icons.mjs       # icons + splash
+node scripts/android.mjs --apk   # Android project + APK (signed if ANDROID_KEYSTORE_PATH/PASSWORD/KEY_ALIAS set)
+```
+Native code lives in `native/android/*.java` and is copied into `android/` by the build script.
+Signing key: `../tracklock-signing` (alias `tracklock`). Plan and milestones: `PLAN.md`.

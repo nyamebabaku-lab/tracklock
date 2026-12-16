@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1220" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="TrackLock" />
+    <meta name="description" content="TrackLock Pro — find, track and lock your own devices, online and offline." />
+    <title>TrackLock Pro</title>
+  </head>
+  <body class="bg-ink-950 text-slate-100">
+    <div id="root"></div>
+    <script>
+      setTimeout(function () {
+        var root = document.getElementById('root');
+        if (root && !root.children.length) {
+          root.innerHTML = '<div style="font-family:system-ui,sans-serif;max-width:420px;margin:15vh auto;padding:24px;text-align:center;color:#e2e8f0"><h1 style="font-size:20px">TrackLock didn\'t start</h1><p style="color:#94a3b8;font-size:14px">Tap below to clear the saved copy and try again.</p><button id="tl-fix" style="padding:12px 18px;border:0;border-radius:12px;background:#0891b2;color:#fff;font-weight:600">Clear &amp; reload</button></div>';
+          document.getElementById('tl-fix').onclick = function () {
+            var done = function () { location.replace(location.href.split('#')[0]); };
+            try {
+              var r = indexedDB.open('nyamebabaku-apps', 1);
+              r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+              r.onsuccess = function () { try { var t = r.result.transaction('kv', 'readwrite'), s = t.objectStore('kv'); s.getAllKeys().onsuccess = function (e) { e.target.result.forEach(function (k) { if (String(k).indexOf('tracklock-') === 0) s.delete(k); }); }; t.oncomplete = done; t.onerror = done; } catch (x) { done(); } };
+              r.onerror = done;
+            } catch (e) { done(); }
+          };
+        }
+      }, 9000);
+    </script>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
