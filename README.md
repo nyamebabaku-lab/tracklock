@@ -20,7 +20,7 @@ functions — see `supabase/migrations/0001_tracklock.sql`. Devices authenticate
 npm install
 npm run dev                  # dashboard (needs .env.local with VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)
 npm test                     # unit tests
-node scripts/e2e.mjs         # live database test (23 checks, cleans up)
+node scripts/e2e.mjs         # live database test (22 checks, cleans up)
 node scripts/ui-e2e.mjs      # dashboard test in headless Chromium with a simulated phone (needs `npx vite preview --port 4610`)
 node scripts/icons.mjs       # icons + splash
 node scripts/android.mjs --apk   # Android project + APK (signed if ANDROID_KEYSTORE_PATH/PASSWORD/KEY_ALIAS set)
