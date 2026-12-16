@@ -144,7 +144,7 @@ try {
   console.log('ERROR', e.message);
 } finally {
   const list = emails.map((e) => `'${e}'`).join(',');
-  execFileSync('node', [new URL('./sql.mjs', import.meta.url).pathname, '-e', `delete from auth.users where email in (${list})`], { stdio: 'ignore' });
+  execFileSync('node', [new URL('./sql.mjs', import.meta.url).pathname, '-e', `delete from auth.users where email in (${list}) or email like 'tl-ci-%@test.tracklock.app'`], { stdio: 'ignore' }); // + leftovers of CI Mac tests
   console.log(`\n${pass} passed, ${fail} failed (test accounts deleted)`);
   process.exit(fail ? 1 : 0);
 }

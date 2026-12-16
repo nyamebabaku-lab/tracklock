@@ -91,14 +91,15 @@ export function MacSetup() {
         <>
           <ol className="list-decimal pl-5 space-y-1.5 text-slate-300 text-xs">
             <li>On the Mac open <b>Terminal</b> (Spotlight ⌘-Space → "Terminal").</li>
-            <li>Paste this command and press Return. Type the Mac's own password when asked (nothing shows while typing), then choose a <b>TrackLock PIN</b> (4–8 digits) and your phone number.</li>
+            <li>Paste this command and press Return. Type the Mac's own password when asked (nothing shows while typing), then choose a <b>TrackLock PIN</b> (4–8 digits).</li>
           </ol>
           <CopyRow label="Install command (contains this Mac's secret key: use it on one Mac only)" value={MAC_INSTALL(made.device_key)} testid="mac-command" />
           <ol start={3} className="list-decimal pl-5 space-y-1.5 text-slate-300 text-xs">
             <li>A <b>TrackLock</b> window asks for <b>Location</b> and <b>Camera</b>: click <b>Allow</b> for both.</li>
             <li>System Settings may say a background item was added: that's TrackLock. Leave it on.</li>
+            <li>Set the number shown on its lock screen here: open the Mac in your device list → ⚙.</li>
           </ol>
-          <p className="text-xs text-slate-500">To remove later: <code>sudo /usr/local/tracklock/tracklock uninstall</code> (asks for the PIN).</p>
+          <p className="text-xs text-slate-500">To remove later: <code>sudo /Applications/TrackLock.app/Contents/MacOS/TrackLock uninstall</code> (asks for the PIN).</p>
         </>
       )}
     </div>

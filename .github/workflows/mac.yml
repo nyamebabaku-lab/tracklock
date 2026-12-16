@@ -1,0 +1,43 @@
+name: Build Mac app
+
+on:
+  push:
+    branches: [main]
+    paths: ['mac/**', 'scripts/mac-e2e.mjs', '.github/workflows/mac.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: macos-14
+    env:
+      VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+      VERSION: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build TrackLock.app (universal)
+        run: mac/build.sh
+      - name: Live test of the background service (test mode)
+        run: node scripts/mac-e2e.mjs mac/build/TrackLock.app
+      - name: Publish to the fixed "mac" release (not marked latest so the Android link stays right)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp mac/build/TrackLock-mac.zip .
+          echo "${VERSION} $(shasum -a 256 TrackLock-mac.zip | cut -d' ' -f1)" > version.txt   # read by install.sh and installed Macs' self-update
+          gh release view mac >/dev/null 2>&1 || gh release create mac --title "TrackLock Pro for Mac" --latest=false \
+            --notes "Install from your TrackLock dashboard: Add a device → Mac (one Terminal command). TrackLock-mac.zip is downloaded by that command."
+          gh release upload mac TrackLock-mac.zip version.txt --clobber
+          gh release edit mac --title "TrackLock Pro for Mac ${VERSION}" --latest=false
