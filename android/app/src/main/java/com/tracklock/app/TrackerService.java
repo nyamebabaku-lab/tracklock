@@ -175,14 +175,39 @@ public class TrackerService extends Service {
         listeningInterval = iv;
     }
 
-    /** Stores at most one point per interval (the better of GPS / network), or always when forced (Locate now). */
+    // One point per interval: the first reading opens a short window (20 s); the most precise reading in it is stored.
+    // The mobile-network guess usually arrives first (often 50 m–1 km off); GPS (± 5–20 m) a few seconds later.
+    private Location candidate; private String candidateSource; private boolean windowOpen;
+    private final Runnable flushRun = this::flushCandidate;
+
+    private static boolean better(Location a, Location b) {
+        if (b == null) return true;
+        float aa = a.hasAccuracy() ? a.getAccuracy() : 9999, bb = b.hasAccuracy() ? b.getAccuracy() : 9999;
+        return aa < bb;
+    }
+
     private void onFix(Location l, String source, boolean force) {
         if (l == null || l.getTime() == lastPointTime) return;
         long now = System.currentTimeMillis();
+        if (force) { store(l, source); return; }
         long gap = Prefs.intervalS(this) * 1000L - 5000;
-        if (!force && now - lastStoredAt < gap) return;
-        if (!force && l.hasAccuracy() && l.getAccuracy() > 2000) return;
-        lastStoredAt = now;
+        if (now - lastStoredAt < gap) return;
+        if (l.hasAccuracy() && l.getAccuracy() > 2000) return;
+        if (better(l, candidate)) { candidate = l; candidateSource = source; }
+        if (l.hasAccuracy() && l.getAccuracy() <= 15) { flushCandidate(); return; } // precise enough already
+        if (!windowOpen) { windowOpen = true; h.postDelayed(flushRun, 20000); }
+    }
+
+    private void flushCandidate() {
+        windowOpen = false;
+        h.removeCallbacks(flushRun);
+        Location c = candidate; String src = candidateSource;
+        candidate = null;
+        if (c != null && System.currentTimeMillis() - lastStoredAt >= Prefs.intervalS(this) * 1000L - 5000) store(c, src);
+    }
+
+    private void store(Location l, String source) {
+        lastStoredAt = System.currentTimeMillis();
         lastPointTime = l.getTime();
         Db.get(this).addPoint(l, battery()[0], source);
     }
@@ -204,22 +229,31 @@ public class TrackerService extends Service {
     @SuppressWarnings("MissingPermission")
     private void locateNow(String cmdId) {
         if (!hasLocation()) { ack(cmdId, "failed", obj("error", "Location permission is off")); return; }
+        // Listen to GPS + network and keep the most precise reading: answer as soon as it's within 20 m,
+        // else after 30 s with the best one seen (often the network guess indoors).
         final boolean[] done = {false};
+        final Location[] best = {null};
+        final Runnable finish = () -> {
+            if (done[0] || best[0] == null) return;
+            done[0] = true;
+            Location l = best[0];
+            onFix(l, "locate", true);
+            JSONObject r = new JSONObject();
+            try { r.put("lat", l.getLatitude()); r.put("lng", l.getLongitude()); r.put("acc", l.getAccuracy()); r.put("source", l.getProvider()); } catch (Exception ignored) {}
+            ack(cmdId, "done", r);
+            sync();
+        };
         LocationListener once = new LocationListener() {
             @Override public void onLocationChanged(Location l) {
                 if (done[0]) return;
-                done[0] = true;
-                try { lm.removeUpdates(this); } catch (Exception ignored) {}
-                onFix(l, "locate", true);
-                JSONObject r = new JSONObject();
-                try { r.put("lat", l.getLatitude()); r.put("lng", l.getLongitude()); r.put("acc", l.getAccuracy()); } catch (Exception ignored) {}
-                ack(cmdId, "done", r);
-                sync();
+                if (better(l, best[0])) best[0] = l;
+                if (l.hasAccuracy() && l.getAccuracy() <= 20) { try { lm.removeUpdates(this); } catch (Exception ignored) {} finish.run(); }
             }
             @Override public void onStatusChanged(String p, int s, Bundle e) {}
             @Override public void onProviderEnabled(String p) {}
             @Override public void onProviderDisabled(String p) {}
         };
+        h.postDelayed(() -> { if (!done[0] && best[0] != null) { try { lm.removeUpdates(once); } catch (Exception ignored) {} finish.run(); } }, 30000);
         try { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0, once, Looper.getMainLooper()); } catch (Exception ignored) {}
         try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 0, 0, once, Looper.getMainLooper()); } catch (Exception ignored) {}
         h.postDelayed(() -> {

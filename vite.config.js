@@ -35,7 +35,7 @@ export default defineConfig({
         runtimeCaching: [
           { urlPattern: /supabase\.co\//, handler: 'NetworkOnly' },
           // Map tiles you've looked at stay available offline.
-          { urlPattern: /tile\.openstreetmap\.org\//, handler: 'CacheFirst', options: { cacheName: 'tracklock-tiles', expiration: { maxEntries: 1500, maxAgeSeconds: 60 * 60 * 24 * 30 } } },
+          { urlPattern: /tile\.openstreetmap\.org\/|server\.arcgisonline\.com\//, handler: 'CacheFirst', options: { cacheName: 'tracklock-tiles', expiration: { maxEntries: 3000, maxAgeSeconds: 60 * 60 * 24 * 30 }, cacheableResponse: { statuses: [0, 200] } } },
         ],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         cleanupOutdatedCaches: true,

@@ -4,6 +4,7 @@ import Map from '../components/Map';
 import AddDevice from './AddDevice';
 import { api, friendly } from '../lib/supabase';
 import { useStore } from '../store';
+import { lookupAddress } from '../lib/address';
 import { ago, online, fmtTime, KIND, STATUS, eventText, ALERT_KINDS, PHOTO_REASON } from '../lib/format';
 
 const RANGES = { off: 0, '24h': 24, '7d': 24 * 7 };
@@ -138,9 +139,7 @@ function DevicePanel({ dev, refresh, onBack }) {
         </div>
       </div>
 
-      {dev.lat != null && (
-        <a className="block text-center text-xs text-brand-400" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${dev.lat},${dev.lng}`}>Directions in Google Maps →</a>
-      )}
+      {dev.lat != null && <WhereNow dev={dev} />}
 
       {recentAlert(dev) && (
         <div className="rounded-xl bg-red-500/15 border border-red-500/30 p-3 text-xs text-red-200">
@@ -336,6 +335,30 @@ function AlertsAndPhotos({ dev }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Where the device is in words: area / street and, when known, the GhanaPostGPS digital address of the nearest building. */
+function WhereNow({ dev }) {
+  const [addr, setAddr] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setAddr(null);
+    lookupAddress(dev.lat, dev.lng).then((a) => { if (live) setAddr(a); });
+    return () => { live = false; };
+  }, [dev.lat, dev.lng]);
+  const rough = dev.acc && dev.acc > 300;
+  return (
+    <div className="card p-3 text-xs space-y-1" data-testid="where-now">
+      {addr?.code && (
+        <p className="flex items-center gap-2"><span className="text-slate-400">Ghana Post GPS</span>
+          <button className="font-mono font-bold text-sm text-brand-300" onClick={() => navigator.clipboard?.writeText(addr.code)} title="Copy">{addr.code}</button>
+          <span className="text-slate-500">{rough ? '(area only: rough location)' : '(nearest address)'}</span></p>
+      )}
+      <p className="text-slate-300">{addr?.place || (addr === null ? 'Finding the address…' : '')}</p>
+      <p className="text-slate-500">{dev.lat.toFixed(5)}, {dev.lng.toFixed(5)}{dev.acc ? ` · accurate to ± ${Math.round(dev.acc)} m` : ''}{rough ? ' (rough: network/internet guess)' : ''}</p>
+      <a className="block text-brand-400 pt-1" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${dev.lat},${dev.lng}`}>Directions in Google Maps →</a>
     </div>
   );
 }
