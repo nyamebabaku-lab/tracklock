@@ -62,3 +62,11 @@ wake sleeping Android phones. Row level security: an owner sees only their own d
 - Only for devices the user owns, or that are clearly enrolled with consent. The agent shows a
   persistent "Protected by TrackLock Pro" notice, and it is never marketed as spyware.
 - Distributed as APKs (Google Play restricts Device Owner/SMS apps), like the other Pro apps.
+
+## M6 — Selling ✅ (2026-12-17)
+- Each new device: 14-day free trial (set in admin). Then a one-time payment per device (GH₵200, set in admin).
+- After the trial, unpaid devices keep reporting location (the owner can still find them); lock, alarm, photo and SMS LOCK/ALARM/PHOTO stop. Unlock, stop alarm, locate, lost mode and SMS WHERE always work.
+- Reminders: device-list banner + badge 3 days before the trial ends and after it ends.
+- Payment: MoMo to the number in admin settings + transaction ID; admin approves (Crown button in the header). Admin can also extend a trial, switch a device on without MoMo (cash/gift) or take a licence away.
+- The owner's own devices (admins) are always licensed. Paystack: later, when keys exist.
+- Map: satellite (Esri) with street toggle, accuracy circle, rough points kept off the trail; device page shows the Ghana Post GPS code of the nearest address (GhanaAPI, third party) and area name.

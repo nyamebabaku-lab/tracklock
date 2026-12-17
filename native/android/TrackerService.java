@@ -338,7 +338,7 @@ public class TrackerService extends Service {
         boolean lost = r.optBoolean("lost_mode", false);
         int iv = r.optInt("interval_s", 300);
         boolean changed = lost != Prefs.lost(this) || iv != Prefs.intervalS(this);
-        Prefs.p(this).edit().putBoolean("lost", lost).putInt("interval_s", iv)
+        Prefs.p(this).edit().putBoolean("lost", lost).putInt("interval_s", iv).putBoolean("licensed", r.optBoolean("licensed", true))
             .putString("lock_msg", r.optString("lock_message", Prefs.lockMessage(this)))
             .putString("lock_phone", r.optString("contact_phone", Prefs.lockPhone(this))).apply();
         if (changed) h.post(() -> { listen(); goForeground(); OwnerPolicy.lost(this, lost); });

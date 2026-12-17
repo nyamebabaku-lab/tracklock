@@ -14,6 +14,7 @@ export function friendly(e) {
   if (/already registered/i.test(m)) return 'This email already has an account. Sign in instead.';
   if (isNetwork(e)) return 'No internet connection. Showing your last saved data.';
   if (/JWT|token/i.test(m)) return 'Your session expired. Please sign in again.';
+  if (/TRIAL_ENDED/.test(m)) return m.replace(/^.*TRIAL_ENDED:\s*/, '');
   if (/Password should be/i.test(m)) return 'Password must be at least 6 characters.';
   return m.replace(/^.*?ERROR:\s*/, '');
 }
@@ -35,5 +36,15 @@ export const api = {
   photos: (device) => rpc('tracklock_photos', { p_device: device, p_limit: 24 }),
   photo: (id) => rpc('tracklock_photo', { p_photo: id }),
   deletePhoto: (id) => rpc('tracklock_photo_delete', { p_photo: id }),
+  billing: () => rpc('tracklock_billing'),
+  payMomo: (device, reference, phone) => rpc('tracklock_pay_momo', { p_device: device, p_reference: reference, p_phone: phone }),
+  admin: {
+    overview: () => rpc('tracklock_admin_overview'),
+    payments: (status = 'pending') => rpc('tracklock_admin_payments', { p_status: status }),
+    decide: (id, approve, note = '') => rpc('tracklock_admin_decide', { p_payment: id, p_approve: approve, p_note: note }),
+    customers: (search = '') => rpc('tracklock_admin_customers', { p_search: search }),
+    licence: (device, action, days = 14, note = '') => rpc('tracklock_admin_licence', { p_device: device, p_action: action, p_days: days, p_note: note }),
+    settings: (s) => rpc('tracklock_admin_settings', { p_price: s.price_ghs, p_trial_days: s.trial_days, p_momo_number: s.momo_number, p_momo_name: s.momo_name, p_momo_network: s.momo_network, p_support_phone: s.support_phone }),
+  },
   enroll: (uid, name, platform, model) => rpc('tracklock_enroll', { p_device_uid: uid, p_name: name, p_platform: platform, p_model: model }),
 };

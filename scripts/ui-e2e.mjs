@@ -131,6 +131,54 @@ try {
   ok('Take photo reaches the phone', r3.commands.some((c) => c.kind === 'photo'));
   await page.screenshot({ path: `${SHOTS}/4c-alerts.png`, fullPage: true });
 
+  // M6: free trial badge → trial ended → Pay sheet → payment being checked.
+  const sqlRun = (q) => execFileSync('node', [new URL('./sql.mjs', import.meta.url).pathname, '-e', q], { encoding: 'utf8' });
+  const noMomo = JSON.parse(sqlRun(`select momo_number = '' as empty from tracklock.settings`).trim().split('\n').pop())[0].empty;
+  if (noMomo) sqlRun(`update tracklock.settings set momo_number = '0240000000', momo_name = 'UI TEST' where momo_number = ''`);
+  ok('free trial card shows days left', await page.isVisible('text=Free trial: 14 days left'));
+  execFileSync('node', [new URL('./sql.mjs', import.meta.url).pathname, '-e', `update tracklock.devices set trial_until = now() - interval '1 minute' where id = '${enr.device_id}'`], { stdio: 'ignore' });
+  await page.click('button[aria-label=Back]');
+  await page.click('button[aria-label=Refresh]');
+  await page.waitForSelector('[data-testid=trial-reminder]', { timeout: 20000 });
+  ok('list reminds that the trial ended', await page.isVisible('text=Trial ended: lock, alarm, photo off'));
+  await page.click('[data-testid=trial-reminder]');
+  await page.click('button:has-text("Take photo with front camera")');
+  await page.waitForSelector('[data-testid=pay-sheet]');
+  ok('photo after the trial opens the Pay sheet instead', true);
+  await page.waitForSelector('[data-testid=pay-sheet] >> text=/GH₵200|being set up/');
+  await page.screenshot({ path: `${SHOTS}/4d-pay.png` });
+  if (await page.isVisible('[data-testid=pay-sheet] input')) {
+    await page.fill('[data-testid=pay-sheet] input >> nth=0', `UI${Date.now()}`);
+    await page.click('button:has-text("I have paid")');
+    await page.waitForSelector('text=Payment received, being checked.', { timeout: 15000 });
+    ok('payment submitted → being checked', true);
+  } else {
+    await page.click('[data-testid=pay-sheet] button:has-text("Close")');
+    ok('payment submitted → being checked (skipped: MoMo number not set yet)', true);
+  }
+  await page.screenshot({ path: `${SHOTS}/4e-licence.png` });
+  // Admin screen (test user made admin for a moment): pending payment shows with Approve.
+  const { data: me } = await sb.auth.getUser();
+  sqlRun(`insert into tracklock.admins (user_id) values ('${me.user.id}')`);
+  await page.reload();
+  await page.click('button[aria-label=Admin]');
+  await page.waitForSelector('[data-testid=payment-row]', { timeout: 20000 });
+  ok('admin screen lists the payment to approve', await page.isVisible('[data-testid=admin] >> text=Approve'));
+  await page.screenshot({ path: `${SHOTS}/7-admin.png` });
+  page.once('dialog', (d) => d.accept());
+  await page.click('[data-testid=payment-row] button:has-text("Approve")');
+  await page.waitForSelector('text=is now fully on', { timeout: 15000 });
+  ok('admin approves → device fully on', JSON.parse(sqlRun(`select paid_at is not null as p from tracklock.devices where id = '${enr.device_id}'`).trim().split('\n').pop())[0].p === true);
+  await page.click('button:has-text("Settings")');
+  await page.screenshot({ path: `${SHOTS}/7b-admin-settings.png` });
+  await page.click('button[aria-label=Admin]');
+  if (noMomo) sqlRun(`update tracklock.settings set momo_number = '', momo_name = '' where momo_name = 'UI TEST'`);
+  execFileSync('node', [new URL('./sql.mjs', import.meta.url).pathname, '-e', `update tracklock.devices set trial_until = now() + interval '14 days', paid_at = null where id = '${enr.device_id}'; delete from tracklock.payments where device_id = '${enr.device_id}'`], { stdio: 'ignore' });
+  await page.click('button[aria-label=Back]');
+  await page.click('button[aria-label=Refresh]');
+  await page.waitForTimeout(1500);
+  await page.click('text=Samsung A54');
+
   // Offline: reload with no network → saved data still shows.
   await page.context().setOffline(true);
   await page.reload();

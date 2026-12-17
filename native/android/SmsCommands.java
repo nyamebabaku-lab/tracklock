@@ -79,6 +79,11 @@ public class SmsCommands extends BroadcastReceiver {
         Db.get(c).addEvent("sms_command", detail("command", cmd, "from", from), null);
         String name = Prefs.deviceName(c);
 
+        // After the free trial (unpaid device), lock / alarm / photo stop; finding the phone always works.
+        if (!Prefs.licensed(c) && (cmd.equals("LOCK") || cmd.equals("ALARM") || cmd.equals("RING") || cmd.equals("PHOTO"))) {
+            reply(c, from, subId, "TrackLock: the free trial for " + name + " has ended. Lock, alarm and photo need a one-time payment in the TrackLock dashboard. TL WHERE still works.");
+            return;
+        }
         switch (cmd) {
             case "WHERE": case "LOCATE": case "FIND":
                 locate(c, 25000, (l, fresh) -> {

@@ -5,6 +5,8 @@ import AddDevice from './AddDevice';
 import { api, friendly } from '../lib/supabase';
 import { useStore } from '../store';
 import { lookupAddress } from '../lib/address';
+import { licence, licenceBadge, PAID_KINDS } from '../lib/licence';
+import { LicenceCard, PaySheet } from './Billing';
 import { ago, online, fmtTime, KIND, STATUS, eventText, ALERT_KINDS, PHOTO_REASON } from '../lib/format';
 
 const RANGES = { off: 0, '24h': 24, '7d': 24 * 7 };
@@ -45,6 +47,7 @@ function DeviceList({ devices, onSelect, refresh }) {
           <p>Install the TrackLock Pro app on each phone, sign in with this same account, and tap <b>Protect this phone</b>. It will appear here.</p>
         </div>
       )}
+      <TrialReminder devices={devices} onSelect={onSelect} />
       {devices.map((d) => <DeviceRow key={d.id} d={d} onClick={() => onSelect(d.id)} />)}
       <button className="btn-primary w-full mt-2" onClick={() => setAdding(true)}>+ Add a device</button>
     </div>
@@ -68,6 +71,7 @@ function DeviceRow({ d, onClick }) {
         {recentAlert(d) && <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-500 text-white">{eventText(recentAlert(d)).split('.')[0]} · {ago(recentAlert(d).at)}</span>}
         {d.lost_mode && <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-500/15 text-red-300">Lost mode</span>}
         {d.locked && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">Locked</span>}
+        {licenceBadge(d) && <span className={`text-[11px] px-2 py-0.5 rounded-full ${licenceBadge(d).cls}`}>{licenceBadge(d).text}</span>}
         {missing > 0 && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">{missing} protection{missing > 1 ? 's' : ''} off</span>}
       </div>
     </button>
@@ -81,6 +85,7 @@ function DevicePanel({ dev, refresh, onBack }) {
   const [msg, setMsg] = useState('');
   const [lockOpen, setLockOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
   const range = history[dev.id]?.range || '24h';
   const live = online(dev);
 
@@ -99,6 +104,7 @@ function DevicePanel({ dev, refresh, onBack }) {
   useEffect(() => { if (range !== 'off') loadHistory(range); }, [dev.last_fix_at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send(kind, payload) {
+    if (PAID_KINDS.includes(kind) && licence(dev).kind === 'ended') { setPayOpen(true); return; }
     setBusy(kind); setMsg('');
     try {
       await api.command(dev.id, kind, payload);
@@ -139,6 +145,8 @@ function DevicePanel({ dev, refresh, onBack }) {
         </div>
       </div>
 
+      <LicenceCard dev={dev} onPay={() => setPayOpen(true)} />
+      {payOpen && <PaySheet dev={dev} onClose={() => setPayOpen(false)} onDone={refresh} />}
       {dev.lat != null && <WhereNow dev={dev} />}
 
       {recentAlert(dev) && (
@@ -164,7 +172,7 @@ function DevicePanel({ dev, refresh, onBack }) {
           ? <a href="https://www.icloud.com/find" target="_blank" rel="noreferrer" className="btn flex-col py-4 bg-amber-500/15 text-amber-200"><Lock size={18} /><span className="text-xs">Lock in Find My</span></a>
           : dev.locked
           ? <Action icon={<LockOpen size={18} />} label="Unlock" onClick={() => send('unlock')} busy={busy === 'unlock'} />
-          : <Action icon={<Lock size={18} />} label="Lock" tone="warn" onClick={() => setLockOpen(true)} busy={busy === 'lock'} />}
+          : <Action icon={<Lock size={18} />} label="Lock" tone="warn" onClick={() => (licence(dev).kind === 'ended' ? setPayOpen(true) : setLockOpen(true))} busy={busy === 'lock'} />}
         <Action icon={<Siren size={18} />} label={dev.lost_mode ? 'Found it' : 'Mark as lost'} tone={dev.lost_mode ? '' : 'danger'} onClick={() => send(dev.lost_mode ? 'lost_off' : 'lost_on')} busy={busy.startsWith('lost')} />
         {!ios && <button onClick={() => send('photo')} disabled={busy === 'photo'} className="btn col-span-2 bg-ink-800 hover:bg-ink-700 text-white"><Camera size={16} />{busy === 'photo' ? 'Sending…' : 'Take photo with front camera'}</button>}
       </div>
@@ -360,5 +368,18 @@ function WhereNow({ dev }) {
       <p className="text-slate-500">{dev.lat.toFixed(5)}, {dev.lng.toFixed(5)}{dev.acc ? ` · accurate to ± ${Math.round(dev.acc)} m` : ''}{rough ? ' (rough: network/internet guess)' : ''}</p>
       <a className="block text-brand-400 pt-1" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${dev.lat},${dev.lng}`}>Directions in Google Maps →</a>
     </div>
+  );
+}
+
+/** Reminder at the top of the list when a free trial ends within 3 days (or has ended). */
+function TrialReminder({ devices, onSelect }) {
+  const soon = devices.filter((d) => { const l = licence(d); return (l.kind === 'trial' && l.soon) || l.kind === 'ended'; });
+  if (!soon.length) return null;
+  const ended = soon.filter((d) => licence(d).kind === 'ended');
+  return (
+    <button onClick={() => onSelect(soon[0].id)} className="w-full text-left rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-200" data-testid="trial-reminder">
+      <b className="text-white">{ended.length ? `Free trial ended for ${ended.map((d) => d.name).join(', ')}.` : `Free trial ends soon for ${soon.map((d) => d.name).join(', ')}.`}</b>{' '}
+      Tracking keeps working; pay once per device to keep lock, alarm and photo. Tap to pay.
+    </button>
   );
 }

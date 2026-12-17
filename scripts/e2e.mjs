@@ -135,6 +135,47 @@ try {
   ok('wrong key refused', !badKey.ok);
   await rpc(A, 'tracklock_remove_device', { p_device: ios.device_id });
 
+  // ---------- M6: trial, payments, admin ----------
+  const sqlq = (q) => JSON.parse(execFileSync('node', [new URL('./sql.mjs', import.meta.url).pathname, '-e', q], { encoding: 'utf8' }).trim().split('\n').pop() || '[]');
+  let mine = (await rpc(A, 'tracklock_devices', {})).data.find((d) => d.id === dev);
+  ok('new device starts a 14-day free trial', mine.licensed === true && mine.paid === false && Math.round((Date.parse(mine.trial_until) - Date.parse(mine.created_at)) / 86400e3) === 14, JSON.stringify(mine));
+  sqlq(`update tracklock.devices set trial_until = now() - interval '1 minute' where id = '${dev}'`);
+  const blocked = await rpc(A, 'tracklock_command', { p_device: dev, p_kind: 'lock' });
+  ok('after the trial: lock refused with a friendly reason', /TRIAL_ENDED/.test(blocked.error || ''), blocked.error);
+  ok('after the trial: alarm + photo refused, locate + lost mode still work',
+    !!(await rpc(A, 'tracklock_command', { p_device: dev, p_kind: 'alarm' })).error && !!(await rpc(A, 'tracklock_command', { p_device: dev, p_kind: 'photo' })).error
+    && !(await rpc(A, 'tracklock_command', { p_device: dev, p_kind: 'locate' })).error && !(await rpc(A, 'tracklock_command', { p_device: dev, p_kind: 'unlock' })).error);
+  const repT = await rpc(anon, 'tracklock_report', { p_key: key2, p_points: [{ id: crypto.randomUUID(), at: new Date().toISOString(), lat: 5.61, lng: -0.19, acc: 12 }] });
+  ok('after the trial: tracking still accepted, phone told licensed=false', repT.data?.licensed === false && !repT.error, JSON.stringify(repT));
+  const bill = (await rpc(A, 'tracklock_billing', {})).data;
+  ok('billing shows price GH₵200, not admin', Number(bill.price_ghs) === 200 && bill.is_admin === false, JSON.stringify(bill));
+  ok('short MoMo ID refused', !!(await rpc(A, 'tracklock_pay_momo', { p_device: dev, p_reference: '123', p_phone: '' })).error);
+  const momoRef = `E2E${stamp}`;
+  const pay = await rpc(A, 'tracklock_pay_momo', { p_device: dev, p_reference: momoRef, p_phone: '0240000001' });
+  ok('owner submits MoMo transaction ID', !!pay.data && !pay.error, pay.error);
+  ok('second submission while waiting is refused', !!(await rpc(A, 'tracklock_pay_momo', { p_device: dev, p_reference: momoRef + 'X', p_phone: '' })).error);
+  mine = (await rpc(A, 'tracklock_devices', {})).data.find((d) => d.id === dev);
+  ok('device shows payment being checked, still not licensed', mine.payment_pending === true && mine.licensed === false);
+  ok('non-admin cannot see or approve payments', !!(await rpc(A, 'tracklock_admin_payments', { p_status: 'pending' })).error && !!(await rpc(B, 'tracklock_admin_decide', { p_payment: pay.data, p_approve: true, p_note: '' })).error);
+  const { data: bUser } = await B.auth.getUser();
+  sqlq(`insert into tracklock.admins (user_id) values ('${bUser.user.id}')`);
+  const pend = (await rpc(B, 'tracklock_admin_payments', { p_status: 'pending' })).data || [];
+  ok('admin sees the pending payment with email + MoMo ID', pend.some((p) => p.id === pay.data && p.reference === momoRef && p.email === emails[0]));
+  ok('admin approves', !(await rpc(B, 'tracklock_admin_decide', { p_payment: pay.data, p_approve: true, p_note: '' })).error);
+  mine = (await rpc(A, 'tracklock_devices', {})).data.find((d) => d.id === dev);
+  ok('approved → device paid + licensed, lock works again', mine.paid && mine.licensed && !(await rpc(A, 'tracklock_command', { p_device: dev, p_kind: 'lock' })).error);
+  ok('phone told licensed=true again', (await rpc(anon, 'tracklock_report', { p_key: key2 })).data.licensed === true);
+  ok('same MoMo ID cannot be used twice', !!(await rpc(A, 'tracklock_pay_momo', { p_device: dev, p_reference: momoRef, p_phone: '' })).error);
+  const ovA = (await rpc(B, 'tracklock_admin_overview', {})).data;
+  ok('admin overview counts the revenue', Number(ovA?.revenue_ghs) >= 200 && ovA.settings?.price_ghs != null, JSON.stringify(ovA));
+  ok('admin revokes, extends trial and grants', !(await rpc(B, 'tracklock_admin_licence', { p_device: dev, p_action: 'revoke', p_days: 0, p_note: 'e2e' })).error
+    && (await rpc(A, 'tracklock_devices', {})).data.find((d) => d.id === dev).licensed === false
+    && !(await rpc(B, 'tracklock_admin_licence', { p_device: dev, p_action: 'extend', p_days: 3, p_note: '' })).error
+    && (await rpc(A, 'tracklock_devices', {})).data.find((d) => d.id === dev).licensed === true
+    && !(await rpc(B, 'tracklock_admin_licence', { p_device: dev, p_action: 'grant', p_days: 0, p_note: 'cash' })).error
+    && (await rpc(A, 'tracklock_devices', {})).data.find((d) => d.id === dev).paid === true);
+  ok('customers list finds the customer by email', ((await rpc(B, 'tracklock_admin_customers', { p_search: `a-${stamp}` })).data || []).some((c) => c.email === emails[0] && c.devices.length >= 1));
+
   await rpc(A, 'tracklock_update_device', { p_device: dev, p_name: 'Renamed', p_lock_message: 'Call 0240000000', p_contact_phone: '0240000000' });
   ok('owner renames device + sets lock message', (await rpc(A, 'tracklock_devices', {})).data[0].lock_message === 'Call 0240000000');
   await rpc(A, 'tracklock_remove_device', { p_device: dev });
