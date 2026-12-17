@@ -1,7 +1,7 @@
 // Builds the Android app: node scripts/android.mjs [--apk]
 // web build (no service worker) → Android project (created once) → native protection code + manifest → cap sync → (--apk) APK.
 import { execSync } from 'child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync } from 'fs';
 import { homedir } from 'os';
 
 const PKG = 'com.tracklock.app';
@@ -15,7 +15,8 @@ run('npx vite build', { VITE_NATIVE: '1', OUT_DIR: 'build/app' });
 if (!existsSync('android')) run('npx cap add android');
 
 const javaDir = `android/app/src/main/java/${PKG.replace(/\./g, '/')}`;
-for (const f of ['Prefs', 'Db', 'Api', 'AlarmPlayer', 'LockOverlay', 'TrackerService', 'BootReceiver', 'AdminReceiver', 'TrackLockPlugin', 'SmsCommands', 'SimWatch', 'CaptureActivity', 'OwnerPolicy', 'LockActivity', 'ProvisioningActivity']) {
+// Every native/android/*.java file (a fixed list once left a new file out of the build).
+for (const f of readdirSync('native/android').filter((x) => x.endsWith('.java')).map((x) => x.slice(0, -5))) {
   writeFileSync(`${javaDir}/${f}.java`, readFileSync(`native/android/${f}.java`, 'utf8').replaceAll('__PKG__', PKG));
 }
 writeFileSync(`${javaDir}/MainActivity.java`, `package ${PKG};
