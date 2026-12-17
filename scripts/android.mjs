@@ -38,7 +38,7 @@ copyFileSync('native/android/device_admin.xml', 'android/app/src/main/res/xml/de
 const PERMS = ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION',
   'FOREGROUND_SERVICE_DATA_SYNC', 'POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED', 'WAKE_LOCK', 'SYSTEM_ALERT_WINDOW', 'VIBRATE',
   'MODIFY_AUDIO_SETTINGS', 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'ACCESS_NETWORK_STATE',
-  'RECEIVE_SMS', 'SEND_SMS', 'READ_PHONE_STATE', 'READ_PHONE_NUMBERS', 'CAMERA'];
+  'RECEIVE_SMS', 'SEND_SMS', 'READ_PHONE_STATE', 'READ_PHONE_NUMBERS', 'CAMERA', 'REQUEST_INSTALL_PACKAGES'];
 patch('android/app/src/main/AndroidManifest.xml', (s) => {
   for (const p of PERMS) if (!s.includes(`android.permission.${p}"`)) s = s.replace('<uses-permission android:name="android.permission.INTERNET" />', `<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.${p}" />`);
   if (!s.includes('.TrackerService')) s = s.replace('    </application>', `        <service android:name=".TrackerService" android:exported="false" android:foregroundServiceType="location|dataSync" />
@@ -78,6 +78,9 @@ patch('android/app/src/main/AndroidManifest.xml', (s) => {
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+    </application>`);
+  // In-app updates: installer result receiver.
+  if (!s.includes('.AppUpdate')) s = s.replace('    </application>', `        <receiver android:name=".AppUpdate" android:exported="false" />
     </application>`);
   if (!s.includes('PROFILE_PROVISIONING_COMPLETE')) s = s.replace('<action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />', '<action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />\n                <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />');
   if (!s.includes('android.hardware.camera.front')) s = s.replace('<uses-permission android:name="android.permission.INTERNET" />', '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-feature android:name="android.hardware.camera.front" android:required="false" />\n    <uses-feature android:name="android.hardware.telephony" android:required="false" />');

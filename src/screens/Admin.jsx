@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, X, Search, Gift, CalendarPlus, Ban, RefreshCw } from 'lucide-react';
+import { Check, X, Search, Gift, CalendarPlus, Ban, RefreshCw, KeyRound, Download } from 'lucide-react';
 import { api, friendly } from '../lib/supabase';
 import { ago } from '../lib/format';
 
@@ -29,13 +29,14 @@ export default function Admin() {
         </div>
       )}
       <div className="flex gap-1 bg-white/5 rounded-xl p-1">
-        {[['payments', 'Payments'], ['customers', 'Customers'], ['settings', 'Settings']].map(([k, l]) => (
+        {[['payments', 'Payments'], ['resets', 'Passwords'], ['customers', 'Customers'], ['settings', 'Settings']].map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`flex-1 text-sm py-2 rounded-lg font-semibold ${tab === k ? 'bg-brand-600 text-white' : 'text-slate-300'}`}>{l}</button>
         ))}
       </div>
       {tab === 'payments' && <Payments onChange={loadOv} />}
+      {tab === 'resets' && <Resets />}
       {tab === 'customers' && <Customers onChange={loadOv} />}
-      {tab === 'settings' && ov && <SettingsForm initial={ov.settings} onSaved={loadOv} />}
+      {tab === 'settings' && ov && <><SettingsForm initial={ov.settings} onSaved={loadOv} /><UpdatePolicy initial={ov.settings} onSaved={loadOv} /></>}
     </div>
   );
 }
@@ -166,5 +167,66 @@ function SettingsForm({ initial, onSaved }) {
       <button className="btn-primary w-full">Save</button>
       {msg && <p className="text-xs text-slate-300">{msg}</p>}
     </form>
+  );
+}
+
+/** Forgot-password requests: call the customer on the number given, then set a temporary password. */
+function Resets() {
+  const [rows, setRows] = useState(null);
+  const [msg, setMsg] = useState('');
+  const load = useCallback(() => api.admin.resets().then(setRows).catch((e) => setMsg(friendly(e))), []);
+  useEffect(() => { load(); }, [load]);
+  async function setPw(r) {
+    const tmp = 'TL-' + Math.random().toString(36).slice(2, 8);
+    const pw = prompt(`Did you call ${r.phone} and confirm it's the owner of ${r.email}?\n\nTemporary password to give them (they should change it under Account):`, tmp);
+    if (!pw) return;
+    try { await api.admin.setPassword(r.id, pw); setMsg(`Done. Tell them: sign in with ${r.email} and password ${pw}`); load(); } catch (e) { setMsg(friendly(e)); }
+  }
+  async function decline(r) { if (!confirm(`Ignore this request from ${r.email}?`)) return; try { await api.admin.declineReset(r.id); load(); } catch (e) { setMsg(friendly(e)); } }
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-slate-400 px-1">Customers who forgot their password. <b>Always call the number first</b> and check they know their device names before you set a password.</p>
+      {msg && <p className="text-sm text-emerald-300 card p-3">{msg}</p>}
+      {rows && !rows.length && <p className="card p-4 text-sm text-slate-400">No requests.</p>}
+      {rows?.map((r) => (
+        <div key={r.id} className="card p-3 text-sm flex gap-2 justify-between" data-testid="reset-row">
+          <div className="min-w-0">
+            <p className="font-semibold truncate">{r.email}</p>
+            <p className="text-xs">Call: <a className="text-brand-400 font-mono" href={`tel:${r.phone}`}>{r.phone}</a> · {ago(r.created_at)}</p>
+            <p className="text-[11px] text-slate-400">{r.known ? `Devices: ${r.devices.join(', ')}` : 'No TrackLock devices on this email'}</p>
+          </div>
+          <div className="flex flex-col gap-1.5 shrink-0">
+            {r.known && <button className="btn bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 text-xs" onClick={() => setPw(r)}><KeyRound size={14} /> Set password</button>}
+            <button className="btn-ghost px-3 py-1.5 text-xs" onClick={() => decline(r)}><X size={14} /> Ignore</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Forced update: everyone below this Android version gets a full-screen "Update required". */
+function UpdatePolicy({ initial, onSaved }) {
+  const [latest, setLatest] = useState(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    fetch('https://api.github.com/repos/nyamebabaku-lab/tracklock/releases/latest').then((r) => r.json())
+      .then((r) => setLatest(parseInt((r.tag_name || '').split('.').pop(), 10) || null)).catch(() => {});
+  }, []);
+  async function save(code, note) {
+    try { await api.admin.updatePolicy(code, note); setMsg(code ? `Everyone below 1.0.${code} must update now.` : 'Forced update switched off.'); onSaved(); } catch (e) { setMsg(friendly(e)); }
+  }
+  const min = initial.min_android_code || 0;
+  return (
+    <div className="card p-4 space-y-3 text-sm mt-3" data-testid="update-policy">
+      <p className="font-semibold flex items-center gap-2"><Download size={15} /> App updates</p>
+      <p className="text-xs text-slate-400">The Android app checks for new versions by itself. Phones with full protection install them automatically; others see an <b>Update</b> button. To make everyone update, require the latest version.</p>
+      <p>Latest released: <b>{latest ? `1.0.${latest}` : '…'}</b> · Required now: <b>{min ? `1.0.${min}` : 'none'}</b></p>
+      <div className="flex gap-2">
+        <button className="btn-primary flex-1" disabled={!latest || latest === min} onClick={() => save(latest, 'This update has important fixes.')}>Require 1.0.{latest || '…'}</button>
+        {min > 0 && <button className="btn-ghost" onClick={() => save(0, '')}>Switch off</button>}
+      </div>
+      {msg && <p className="text-xs text-slate-300">{msg}</p>}
+    </div>
   );
 }

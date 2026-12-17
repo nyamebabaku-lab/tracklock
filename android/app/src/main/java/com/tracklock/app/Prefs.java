@@ -17,6 +17,8 @@ public final class Prefs {
     public static String key(Context c) { return p(c).getString("device_key", ""); }
     public static boolean enabled(Context c) { return p(c).getBoolean("enabled", false) && !key(c).isEmpty(); }
     public static boolean lost(Context c) { return p(c).getBoolean("lost", false); }
+    /** False only when the server said the free trial ended and the device isn't paid for (unknown = allowed). */
+    public static boolean licensed(Context c) { return p(c).getBoolean("licensed", true); }
     public static int intervalS(Context c) { return p(c).getInt("interval_s", 300); }
     public static boolean locked(Context c) { return p(c).getBoolean("locked", false); }
     public static String lockMessage(Context c) { return p(c).getString("lock_msg", "This device is lost. Please call the owner."); }

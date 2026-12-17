@@ -31,12 +31,29 @@ try {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(BASE);
+  // Forgot password → request with a phone number.
+  await page.click('text=Forgot password?');
+  await page.fill('input[type=email]', email);
+  await page.fill('input[type=tel]', '0244 000 333');
+  await page.click('button:has-text("Ask for a password reset")');
+  await page.waitForSelector('[data-testid=reset-sent]');
+  ok('forgot password: request sent, says we will call', await page.isVisible('text=0244 000 333'));
+  await page.click('text=Back to sign in');
+  await page.click('text=New here? Create your owner account');
+  ok('sign-up asks to agree to terms + privacy', await page.isVisible('text=I agree to the') && await page.isDisabled('button:has-text("Create account")'));
+  await page.click('text=Back to sign in');
+  for (const f of ['privacy.html', 'terms.html']) { const r = await page.request.get(new URL(f, BASE).href); ok(`${f} is published`, r.ok() && (await r.text()).includes('TrackLock Pro')); }
   await page.fill('input[type=email]', email);
   await page.fill('input[type=password]', password);
   await page.click('button:has-text("Sign in")');
   await page.waitForSelector('text=My devices');
   await page.waitForSelector('text=Samsung A54');
   ok('signs in and lists the device', true);
+  await page.click('button[aria-label=Account]');
+  await page.waitForSelector('[data-testid=account]');
+  ok('account sheet: change password, privacy, delete data', await page.isVisible('text=Change password') && await page.isVisible('text=Privacy policy') && await page.isVisible('text=Delete my TrackLock data'));
+  await page.screenshot({ path: `${SHOTS}/0-account.png` });
+  await page.click('button[aria-label=Close]');
   ok('shows protections that are off', await page.isVisible('text=2 protections off'));
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${SHOTS}/1-devices.png` });
@@ -203,7 +220,7 @@ try {
   console.log('ERROR', e.message.split('\n')[0]);
 } finally {
   await browser.close();
-  execFileSync('node', [new URL('./sql.mjs', import.meta.url).pathname, '-e', `delete from auth.users where email = '${email}'`], { stdio: 'ignore' });
+  execFileSync('node', [new URL('./sql.mjs', import.meta.url).pathname, '-e', `delete from auth.users where email = '${email}'; delete from tracklock.payments where owner is null and owner_email like '%@test.tracklock.app'; delete from tracklock.reset_requests where email like '%@test.tracklock.app'`], { stdio: 'ignore' });
   console.log(`\n${pass} passed, ${fail} failed (test account deleted)`);
   process.exit(fail ? 1 : 0);
 }

@@ -42,7 +42,7 @@ import java.util.concurrent.Executors;
  * picks up commands (lock / alarm / locate / lost mode) and restarts itself after reboots or being killed.
  */
 public class TrackerService extends Service {
-    public static final String VERSION = "1.2.0";
+    
     private static final String CH = "tracklock_protect";
     private static final int NOTE_ID = 7101;
     private static volatile boolean running;
@@ -277,6 +277,7 @@ public class TrackerService extends Service {
             if (SystemClock.elapsedRealtime() - startedAt > 90000) SimWatch.check(TrackerService.this);
             // Re-check the Device Owner protections every ~10 minutes (cheap; nothing happens if not Device Owner).
             if (++ticks % 10 == 0) OwnerPolicy.apply(TrackerService.this);
+            AppUpdate.maybeCheck(TrackerService.this); // at most every 6 h
             sync();
             h.postDelayed(this, Prefs.lost(TrackerService.this) ? 20000 : 60000);
         }
@@ -338,7 +339,7 @@ public class TrackerService extends Service {
         boolean lost = r.optBoolean("lost_mode", false);
         int iv = r.optInt("interval_s", 300);
         boolean changed = lost != Prefs.lost(this) || iv != Prefs.intervalS(this);
-        Prefs.p(this).edit().putBoolean("lost", lost).putInt("interval_s", iv)
+        Prefs.p(this).edit().putBoolean("lost", lost).putInt("interval_s", iv).putBoolean("licensed", r.optBoolean("licensed", true))
             .putString("lock_msg", r.optString("lock_message", Prefs.lockMessage(this)))
             .putString("lock_phone", r.optString("contact_phone", Prefs.lockPhone(this))).apply();
         if (changed) h.post(() -> { listen(); goForeground(); OwnerPolicy.lost(this, lost); });
@@ -462,7 +463,7 @@ public class TrackerService extends Service {
         s.put("network", network());
         s.put("locked", Prefs.locked(this));
         s.put("alarm", AlarmPlayer.playing());
-        s.put("version", VERSION);
+        s.put("version", AppUpdate.name(this));
         s.put("perms", TrackLockPlugin.perms(this));
         int pl = Prefs.p(this).getInt("pending_set_lost", -1);
         if (pl != -1) s.put("set_lost", pl == 1);

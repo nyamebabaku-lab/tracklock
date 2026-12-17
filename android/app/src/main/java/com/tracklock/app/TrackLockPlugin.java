@@ -57,7 +57,20 @@ public class TrackLockPlugin extends Plugin {
         r.put("uid", Prefs.deviceUid(getContext()));
         r.put("model", (Build.MANUFACTURER + " " + Build.MODEL).trim());
         r.put("android", Build.VERSION.RELEASE);
+        r.put("version_code", AppUpdate.code(getContext()));
+        r.put("version_name", AppUpdate.name(getContext()));
+        r.put("owner", OwnerPolicy.isOwner(getContext()));
         call.resolve(r);
+    }
+
+    /** Downloads the update and opens the system installer (silent on Device Owner phones). */
+    @PluginMethod public void installUpdate(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!url.startsWith("https://github.com/nyamebabaku-lab/tracklock/releases/")) { call.reject("bad url"); return; }
+        new Thread(() -> {
+            try { AppUpdate.install(getContext(), url); call.resolve(); }
+            catch (Exception e) { call.reject(e.getMessage() == null ? "Download failed" : e.getMessage()); }
+        }).start();
     }
 
     /** Saves the server address + this device's secret key (from tracklock_enroll). */
@@ -140,7 +153,7 @@ public class TrackLockPlugin extends Plugin {
         r.put("queued", Db.get(c).pointCount());
         r.put("lost", Prefs.lost(c));
         r.put("locked", Prefs.locked(c));
-        r.put("version", TrackerService.VERSION);
+        r.put("version", AppUpdate.name(getContext()));
         r.put("photosQueued", Db.get(c).photoCount());
         com.getcapacitor.JSArray t = new com.getcapacitor.JSArray();
         for (String n : Prefs.trusted(c)) t.put(n);

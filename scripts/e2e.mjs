@@ -176,16 +176,35 @@ try {
     && (await rpc(A, 'tracklock_devices', {})).data.find((d) => d.id === dev).paid === true);
   ok('customers list finds the customer by email', ((await rpc(B, 'tracklock_admin_customers', { p_search: `a-${stamp}` })).data || []).some((c) => c.email === emails[0] && c.devices.length >= 1));
 
+  // ---------- forgot password (admin-assisted), update policy, delete my data ----------
+  ok('reset request needs a phone number', !!(await rpc(anon, 'tracklock_request_reset', { p_email: emails[0], p_phone: '12', p_note: '' })).error);
+  ok('anyone can ask for a reset (not signed in)', !(await rpc(anon, 'tracklock_request_reset', { p_email: emails[0], p_phone: '0244000111', p_note: '' })).error);
+  ok('non-admin cannot list or set passwords', !!(await rpc(A, 'tracklock_admin_resets', {})).error);
+  const rq = ((await rpc(B, 'tracklock_admin_resets', {})).data || []).find((r) => r.email === emails[0]);
+  ok('admin sees the request with phone + device names', rq?.known === true && rq.phone === '0244000111' && rq.devices.length >= 1, JSON.stringify(rq));
+  ok('short temporary password refused', !!(await rpc(B, 'tracklock_admin_set_password', { p_request: rq.id, p_password: '123' })).error);
+  ok('admin sets a temporary password', !(await rpc(B, 'tracklock_admin_set_password', { p_request: rq.id, p_password: 'TempPass77' })).error);
+  const A2 = mk();
+  ok('customer signs in with the temporary password', !(await A2.auth.signInWithPassword({ email: emails[0], password: 'TempPass77' })).error);
+  await rpc(anon, 'tracklock_request_reset', { p_email: `nobody-${stamp}@test.tracklock.app`, p_phone: '0244000222', p_note: '' });
+  const rq2 = ((await rpc(B, 'tracklock_admin_resets', {})).data || []).find((r) => r.email === `nobody-${stamp}@test.tracklock.app`);
+  ok('unknown email: request kept but no password can be set', rq2?.known === false && !!(await rpc(B, 'tracklock_admin_set_password', { p_request: rq2.id, p_password: 'Whatever1' })).error);
+  await rpc(B, 'tracklock_admin_decline_reset', { p_request: rq2.id });
+  ok('update policy readable without sign-in', typeof (await rpc(anon, 'tracklock_update_policy', {})).data?.min_android_code === 'number');
+  ok('only admin can require an update', !!(await rpc(A, 'tracklock_admin_update_policy', { p_min_code: 99, p_note: '' })).error);
+
   await rpc(A, 'tracklock_update_device', { p_device: dev, p_name: 'Renamed', p_lock_message: 'Call 0240000000', p_contact_phone: '0240000000' });
   ok('owner renames device + sets lock message', (await rpc(A, 'tracklock_devices', {})).data[0].lock_message === 'Call 0240000000');
-  await rpc(A, 'tracklock_remove_device', { p_device: dev });
-  ok('owner removes device', (await rpc(A, 'tracklock_devices', {})).data.length === 0);
+  const paidBefore = (await rpc(B, 'tracklock_admin_payments', { p_status: 'all' })).data.filter((p) => p.email === emails[0]).length;
+  const gone = await rpc(A, 'tracklock_delete_my_data', {});
+  ok('delete my data removes every device', gone.data >= 1 && (await rpc(A, 'tracklock_devices', {})).data.length === 0, JSON.stringify(gone));
+  ok('payment records kept for the books', (await rpc(B, 'tracklock_admin_payments', { p_status: 'all' })).data.filter((p) => p.email === emails[0]).length === paidBefore && paidBefore > 0);
 } catch (e) {
   fail++;
   console.log('ERROR', e.message);
 } finally {
   const list = emails.map((e) => `'${e}'`).join(',');
-  execFileSync('node', [new URL('./sql.mjs', import.meta.url).pathname, '-e', `delete from auth.users where email in (${list}) or email like 'tl-ci-%@test.tracklock.app'`], { stdio: 'ignore' }); // + leftovers of CI Mac tests
+  execFileSync('node', [new URL('./sql.mjs', import.meta.url).pathname, '-e', `delete from auth.users where email in (${list}) or email like 'tl-ci-%@test.tracklock.app'; delete from tracklock.payments where owner is null and owner_email like '%@test.tracklock.app'; delete from tracklock.reset_requests where email like '%@test.tracklock.app'`], { stdio: 'ignore' }); // + leftovers of CI Mac tests
   console.log(`\n${pass} passed, ${fail} failed (test accounts deleted)`);
   process.exit(fail ? 1 : 0);
 }

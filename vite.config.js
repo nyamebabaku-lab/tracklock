@@ -32,6 +32,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        navigateFallbackDenylist: [/privacy\.html$/, /terms\.html$/, /\/mac\//],
         runtimeCaching: [
           { urlPattern: /supabase\.co\//, handler: 'NetworkOnly' },
           // Map tiles you've looked at stay available offline.

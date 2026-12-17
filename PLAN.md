@@ -70,3 +70,9 @@ wake sleeping Android phones. Row level security: an owner sees only their own d
 - Payment: MoMo to the number in admin settings + transaction ID; admin approves (Crown button in the header). Admin can also extend a trial, switch a device on without MoMo (cash/gift) or take a licence away.
 - The owner's own devices (admins) are always licensed. Paystack: later, when keys exist.
 - Map: satellite (Esri) with street toggle, accuracy circle, rough points kept off the trail; device page shows the Ghana Post GPS code of the nearest address (GhanaAPI, third party) and area name.
+
+## Accounts, legal, updates ✅ (2026-12-17)
+- Forgot password is admin-assisted (the shared project's email can't reach customers): request with phone → Admin → Passwords → call, set temporary password. Change password under Account.
+- privacy.html + terms.html (public/), agree box on sign-up, Account → Delete my TrackLock data (login kept: shared with other apps; payments kept with owner_email).
+- In-app updates (Android, from 1.0.17): checks GitHub latest release at start / every 6 h / on resume; banner + Update (system installer); below Admin's required version → full-screen "Update required" (protection keeps running). Background service checks every 6 h: Device Owner phones install silently, others get a notification. Admin → Settings → App updates → "Require 1.0.N".
+- Retention job (tracklock.cleanup via pg_cron) written in 0006_retention.sql: waiting for approval to schedule.
