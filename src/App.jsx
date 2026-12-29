@@ -1,3 +1,4 @@
+import { AppLock } from './screens/AppLock';
 import { useCallback, useEffect, useState } from 'react';
 import { Map as MapIcon, ShieldCheck, LogOut, Crown, UserRound } from 'lucide-react';
 import { supabase, api, friendly } from './lib/supabase';
@@ -19,7 +20,13 @@ export default function App() {
     return () => data.subscription.unsubscribe();
   }, []);
   if (session === undefined) return null;
-  return <UpdateGate>{session ? <Home session={session} /> : <Login />}</UpdateGate>;
+  return (
+    <UpdateGate>
+      <AppLock user={session ? { id: session.user.id } : null} appName="TrackLock Pro" color="#0b1220" secret="password" onSignOut={async () => { await supabase.auth.signOut(); useStore.getState().reset(); clearSaved((k) => k === 'tracklock-live'); }}>
+        {session ? <Home session={session} /> : <Login />}
+      </AppLock>
+    </UpdateGate>
+  );
 }
 
 function Home({ session }) {
@@ -60,7 +67,7 @@ function Home({ session }) {
         <button className="btn-ghost px-3 py-2" onClick={() => setAccount(true)} aria-label="Account"><UserRound size={16} /></button>
         <button className="btn-ghost px-3 py-2" onClick={signOut} aria-label="Sign out"><LogOut size={16} /></button>
       </header>
-      {account && <Account email={session.user.email} onClose={() => setAccount(false)} onDeleted={refresh} />}
+      {account && <Account email={session.user.email} userId={session.user.id} onClose={() => setAccount(false)} onDeleted={refresh} />}
       <main className="flex-1 min-h-0 overflow-y-auto">
         {tab === 'admin' ? <Admin /> : tab === 'devices' ? <Devices refresh={refresh} error={error} /> : <ThisPhone refresh={refresh} />}
       </main>

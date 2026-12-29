@@ -1,3 +1,4 @@
+import { AppLockSwitch } from './AppLock';
 import { useEffect, useState } from 'react';
 import { FileText, KeyRound, Shield, Trash2, X } from 'lucide-react';
 import { supabase, friendly, api } from '../lib/supabase';
@@ -6,7 +7,7 @@ import { isNative, TrackLock } from '../native/agent';
 const BASE = 'https://nyamebabaku-lab.github.io/tracklock/';
 
 /** Account: change password, privacy policy + terms, delete my TrackLock data, app version. */
-export default function Account({ email, onClose, onDeleted }) {
+export default function Account({ email, userId, onClose, onDeleted }) {
   const [pw, setPw] = useState(''), [pw2, setPw2] = useState('');
   const [msg, setMsg] = useState(''), [err, setErr] = useState('');
   const [del, setDel] = useState(false), [confirmText, setConfirmText] = useState('');
@@ -43,6 +44,8 @@ export default function Account({ email, onClose, onDeleted }) {
           <input className="input" type="password" placeholder="New password again" minLength={6} required value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />
           <button className="btn-primary w-full">Save new password</button>
         </form>
+
+        <AppLockSwitch user={userId ? { id: userId } : null} appName="TrackLock Pro" className="card" style={{ padding: '0 16px' }} />
 
         <div className="card p-4 space-y-2 text-sm">
           <a className="flex items-center gap-2 text-brand-400" href={`${BASE}privacy.html`} target="_blank" rel="noreferrer"><Shield size={15} /> Privacy policy</a>
